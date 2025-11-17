@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -46,6 +47,13 @@ type MinerInfo struct {
 type Miner struct {
 	IP    string
 	Miner *epicapi.EpicApi
+}
+
+type PoolsJSON struct {
+	Passwd string `json:"passwd"`
+	URL    string `json:"url"`
+	Wallet string `json:"wallet"`
+	Worker string `json:"worker"`
 }
 
 func NewRouter(
@@ -120,6 +128,40 @@ func SocketServer(poolInfo *PoolInfo, powerInfo *PowerInfo, status *Status, mine
 	return nil
 }
 
+func ReadPoolJSON() (*PoolsJSON, error) {
+	var poolinfo PoolsJSON
+
+	file, err := os.Open("poolinfo.json")
+	if err != nil {
+		return nil, fmt.Errorf("failed to open poolinfo json file: %W", err)
+	}
+	defer file.Close()
+
+	btyeVal, err := io.ReadAll(file)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read poolinfo json file: %w", err)
+	}
+
+	if err := json.Unmarshal(btyeVal, &poolinfo); err != nil {
+		return nil, fmt.Errorf("failed to parse poolinfo json file: %w", err)
+	}
+
+	return &poolinfo, nil
+}
+
+func WritePoolJSON(data *PoolsJSON) error {
+	updatedJSON, err := json.MarshalIndent(data, "", "	")
+	if err != nil {
+		return fmt.Errorf("failed to update poolinfo JSON: %W", err)
+	}
+
+	if err := os.WriteFile("poolinfo.json", updatedJSON, 0644); err != nil {
+		return fmt.Errorf("failed to write to poolinfo json file: %w", err)
+	}
+
+	return nil
+}
+
 func (s *Status) GetStatus(ctx *gin.Context) {
 	// Need to break this out into a FN that can pull the actual states or those states get pushed here
 	ctx.JSON(200, gin.H{
@@ -156,7 +198,16 @@ func GetMetricsPowerMonth(ctx *gin.Context) {
 }
 
 func (mi *MinerInfo) GetMinerPool(ctx *gin.Context) {
-	// NOTE: placeholder still need to pull from poolinfo.json
+	pools, err := ReadPoolJSON()
+	if err != nil {
+		ctx.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+
+	mi.Passwd = pools.Passwd
+	mi.Pool = pools.URL
+	mi.Worker = pools.Worker
+
 	ctx.JSON(200, gin.H{
 		"passwd": mi.Passwd,
 		"pool":   mi.Pool,
@@ -201,22 +252,35 @@ func (p *PowerInfo) PostBmsVoltage(ctx *gin.Context) {
 }
 
 func (m *Miner) PostMinerPool(ctx *gin.Context) {
-	minerinfo := MinerInfo{}
+	var minerinfo MinerInfo
+	var poolInfo PoolsJSON
+
 	if err := ctx.BindJSON(&minerinfo); err != nil {
-		fmt.Println(err)
+		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 
 	body, err := json.Marshal(minerinfo)
 	if err != nil {
-		fmt.Println(err)
+		ctx.JSON(500, gin.H{"error": err.Error()})
+		return
 	}
 
-	// TODO: Write Info to poolInfo.json and send command to miner
-	// WARN: Need to implement /pools for epicapi
-	// HACK: doing it manualy
+	// NOTE: this could be inline
+	poolInfo.Passwd = minerinfo.Passwd
+	poolInfo.URL = minerinfo.Pool
+	poolInfo.Worker = minerinfo.Worker
+
+	if err := WritePoolJSON(&poolInfo); err != nil {
+		ctx.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
 
 	res, err := http.Post(fmt.Sprintf("http://%s:4028/pool", m.IP), "application/json", bytes.NewBuffer(body))
+	if err != nil {
+		ctx.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
 
 	ctx.IndentedJSON(200, gin.H{"message": res.Status})
 }

@@ -5,8 +5,6 @@ import (
 	"bluecollarCore/src/data"
 	"bluecollarCore/src/socket"
 	"fmt"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/GridlessCompute/epicapi"
@@ -17,38 +15,6 @@ const (
 	SOC_LOWER_BOUND float64 = 75.0
 	MINER_IP        string  = "192.168.100.101"
 )
-
-type PoolsJSON struct {
-	Passwd string `json:"passwd"`
-	URL    string `json:"url"`
-	Wallet string `json:"wallet"`
-	Worker string `json:"worker"`
-}
-
-func TouchPoolsJSON() error {
-	_, err := os.Create("poolinfo.json")
-	if err != nil {
-		return err
-	}
-	return nil
-}
-
-func IsPoolsJSON() error {
-	dir, err := os.UserHomeDir()
-	file := filepath.Join(dir, "poolinfo.json")
-	_, err = os.Open(file)
-
-	if os.IsNotExist(err) {
-		return err
-	}
-
-	return nil
-}
-
-func ReadPoolJSON() error {
-	// TODO:
-	return nil
-}
 
 func main() {
 	var (
