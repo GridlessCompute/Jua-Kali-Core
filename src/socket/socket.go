@@ -15,46 +15,53 @@ import (
 
 const SOCKET_PATH = "/tmp/bluecollar.sock"
 
-type Status struct {
-	Network  bool
-	Internal bool
-	Hardware bool
-}
+type (
+	Status struct {
+		Network  bool
+		Internal bool
+		Hardware bool
+	}
 
-type PoolInfo struct {
-	Uptime           float64
-	LastWorkTime     float64
-	WorkReceived     float64
-	AcceptedShares   float64
-	RejectedShares   float64
-	SubmittedShares  float64
-	LastAcceptedTime float64
-}
+	PoolInfo struct {
+		Uptime           float64
+		LastWorkTime     float64
+		WorkReceived     float64
+		AcceptedShares   float64
+		RejectedShares   float64
+		SubmittedShares  float64
+		LastAcceptedTime float64
+	}
 
-type PowerInfo struct {
-	Amps    float64
-	Soc     float64
-	Voltage float64
-	Current float64
-}
+	PowerInfo struct {
+		Amps    float64
+		Soc     float64
+		Voltage float64
+		Current float64
+	}
 
-type MinerInfo struct {
-	Passwd string
-	Pool   string
-	Worker string
-}
+	MinerInfo struct {
+		Passwd string
+		Pool   string
+		Worker string
+	}
 
-type Miner struct {
-	IP    string
-	Miner *epicapi.EpicApi
-}
+	Miner struct {
+		IP    string
+		Miner *epicapi.EpicApi
+	}
 
-type PoolsJSON struct {
-	Passwd string `json:"passwd"`
-	URL    string `json:"url"`
-	Wallet string `json:"wallet"`
-	Worker string `json:"worker"`
-}
+	BatteryInfo struct {
+		Type     string `json:"type"`
+		Capacity int    `json:"capacity"`
+	}
+
+	PoolsJSON struct {
+		Passwd string `json:"passwd"`
+		URL    string `json:"url"`
+		Wallet string `json:"wallet"`
+		Worker string `json:"worker"`
+	}
+)
 
 func NewRouter(
 	poolInfo *PoolInfo,
@@ -71,12 +78,14 @@ func NewRouter(
 	statusInfo.Hardware = true
 
 	/* ----- DONE ----- */
+	router.GET("/battery", getBattery)
 	router.GET("/metrics/pool", poolInfo.GetMetricsPool)     // To WebGUI
 	router.GET("/metrics/power/day", GetMetricsPowerDay)     // To WebGUI // Info pulled from prometheus
 	router.GET("/metrics/power/month", GetMetricsPowerMonth) // To WebGUI // Info pulled from prometheus
 	router.GET("/miner/pool", minerInfo.GetMinerPool)        // To WebGUI // Info pulled from poolinfo.json
 
-	router.POST("/amps", powerInfo.PostAmps)              // From serial converter
+	router.POST("/amps", powerInfo.PostAmps) // From serial converter
+	router.POST("/battery", postBattery)
 	router.POST("/bms/current", powerInfo.PostBMSCurrent) // From serial converter
 	router.POST("/bms/soc", powerInfo.PostBmsSoc)         // From serial converter
 	router.POST("/bms/voltage", powerInfo.PostBmsVoltage) // From serial converter
@@ -96,7 +105,14 @@ func NewListener() (net.Listener, error) {
 	return listener, nil
 }
 
-func SocketServer(poolInfo *PoolInfo, powerInfo *PowerInfo, status *Status, minerInfo *MinerInfo, incomingMiner *epicapi.EpicApi, minerIP string) error {
+func SocketServer(
+	poolInfo *PoolInfo,
+	powerInfo *PowerInfo,
+	status *Status,
+	minerInfo *MinerInfo,
+	incomingMiner *epicapi.EpicApi,
+	minerIP string,
+) error {
 	if err := os.RemoveAll(SOCKET_PATH); err != nil {
 		return err
 	}
@@ -128,6 +144,30 @@ func SocketServer(poolInfo *PoolInfo, powerInfo *PowerInfo, status *Status, mine
 	return nil
 }
 
+func getBattery(ctx *gin.Context) {
+	var battInfo BatteryInfo
+
+	file, err := os.Open("battInfo.json")
+	if err != nil {
+		ctx.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	defer file.Close()
+
+	byteVal, err := io.ReadAll(file)
+	if err != nil {
+		ctx.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := json.Unmarshal(byteVal, &battInfo); err != nil {
+		ctx.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+
+	ctx.JSON(200, battInfo)
+}
+
 func ReadPoolJSON() (*PoolsJSON, error) {
 	var poolinfo PoolsJSON
 
@@ -137,12 +177,12 @@ func ReadPoolJSON() (*PoolsJSON, error) {
 	}
 	defer file.Close()
 
-	btyeVal, err := io.ReadAll(file)
+	byteVal, err := io.ReadAll(file)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read poolinfo json file: %w", err)
 	}
 
-	if err := json.Unmarshal(btyeVal, &poolinfo); err != nil {
+	if err := json.Unmarshal(byteVal, &poolinfo); err != nil {
 		return nil, fmt.Errorf("failed to parse poolinfo json file: %w", err)
 	}
 
@@ -255,7 +295,7 @@ func (m *Miner) PostMinerPool(ctx *gin.Context) {
 	var minerinfo MinerInfo
 	var poolInfo PoolsJSON
 
-	if err := ctx.BindJSON(&minerinfo); err != nil {
+	if err := ctx.BindJSON(&poolInfo); err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
@@ -283,4 +323,26 @@ func (m *Miner) PostMinerPool(ctx *gin.Context) {
 	}
 
 	ctx.IndentedJSON(200, gin.H{"message": res.Status})
+}
+
+func postBattery(ctx *gin.Context) {
+	var value BatteryInfo
+
+	if err := ctx.BindJSON(&value); err != nil {
+		ctx.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+
+	updatedJSON, err := json.MarshalIndent(value, "", "	")
+	if err != nil {
+		ctx.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := os.WriteFile("battinfo.json", updatedJSON, 0644); err != nil {
+		ctx.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+
+	ctx.JSON(200, gin.H{"message": "success"})
 }

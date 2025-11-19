@@ -24,8 +24,8 @@ const (
 
 func VoltageControl(batteryVoltage float64, miner *epicapi.EpicApi) error {
 	if err := miner.Post.Tune(
-		(batteryVoltage * 1000),
 		calculateFrequencyFromBattVoltage(batteryVoltage),
+		batteryVoltage,
 	); err != nil {
 		return fmt.Errorf("failed to set frequency and voltage to control board: %w", err)
 	}
@@ -34,11 +34,12 @@ func VoltageControl(batteryVoltage float64, miner *epicapi.EpicApi) error {
 }
 
 func calculateFrequencyFromBattVoltage(battVoltage float64) float64 {
+	fmt.Println(battVoltage)
 	switch {
 	case battVoltage <= MIN_VOLTAGE:
 		return 0.0
 	case battVoltage >= MAX_VOLTAGE:
-		return MAX_VOLTAGE
+		return MAX_CLOCK
 	default:
 		var (
 			delta     float64

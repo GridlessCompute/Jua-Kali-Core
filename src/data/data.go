@@ -47,6 +47,7 @@ func (g *Gauges) CreateGauges(reg *prometheus.Registry) {
 	g.BmsSoc = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_bms_soc", Help: "Battery state of charge"}, []string{})
 	g.BmsCurrent = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_bms_current", Help: "Battery current"}, []string{})
 	g.BmsVoltage = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_bms_voltage", Help: "Battery voltage"}, []string{})
+
 	g.CurrentSensor = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_aux_current_sensor", Help: "Current from hashboard"}, []string{})
 
 	reg.Register(g.AverageLatency)
@@ -64,6 +65,7 @@ func (g *Gauges) CreateGauges(reg *prometheus.Registry) {
 	reg.Register(g.BmsSoc)
 	reg.Register(g.BmsCurrent)
 	reg.Register(g.BmsVoltage)
+
 	reg.Register(g.CurrentSensor)
 }
 

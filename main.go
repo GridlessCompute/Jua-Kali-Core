@@ -29,6 +29,8 @@ func main() {
 
 	gauges.CreateGauges(registry)
 
+	miner = *epicapi.New(MINER_IP, "4028", "letmein")
+
 	go func() {
 		var voltageTick = time.NewTicker(30 * time.Second)
 		var dataTick = time.NewTicker(5 * time.Second)
@@ -39,7 +41,10 @@ func main() {
 				if powerInfo.Soc > SOC_LOWER_BOUND {
 					fmt.Println("Battery SOC is Above 75%, Setting miner voltage...")
 					if err := control.VoltageControl(float64(powerInfo.Voltage), &miner); err != nil {
-						fmt.Printf("Error shlie trying to set miner voltage: %v", err)
+						fmt.Printf("Error whlie trying to set miner voltage: %v", err)
+					}
+					if err := miner.Post.Miner(true); err != nil {
+						fmt.Printf("Error whlie trying to set miner on: %v", err)
 					}
 				} else {
 					fmt.Println("Battey SOC is below 75%, Stopping all mining...")
@@ -51,9 +56,10 @@ func main() {
 				sum, err := data.GetMinerSummary(&miner)
 				if err != nil {
 					fmt.Printf("Error shile getting miner info: %v", err)
+				} else {
+					data.SetMinerMetrics(&gauges, sum)
+					data.SetBmsMetrics(&gauges, &powerInfo)
 				}
-				data.SetMinerMetrics(&gauges, sum)
-				data.SetBmsMetrics(&gauges, &powerInfo)
 			}
 		}
 	}()
