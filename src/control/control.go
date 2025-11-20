@@ -22,8 +22,24 @@ const (
 2) based off the base of 300MHz @ 11.5V, add 50MHz per 0.1V from 11.5V
 */
 
-type VoltageArr struct {
-	Voltages [100]float64
+var VoltageArr []float64
+
+func RollingVoltage(v float64, arr []float64) {
+	VoltageArr = append(VoltageArr, v)
+	if len(VoltageArr) > 100 {
+		excess := len(VoltageArr) - 100
+		VoltageArr = VoltageArr[excess:]
+	}
+}
+
+func CalcAvgVoltage(voltages *[]float64) float64 {
+	var total float64
+
+	for _, voltage := range *voltages {
+		total += voltage
+	}
+
+	return (total / float64(len(VoltageArr)))
 }
 
 func VoltageControlBMS(batteryVoltage float64, miner *epicapi.EpicApi) error {
@@ -37,9 +53,9 @@ func VoltageControlBMS(batteryVoltage float64, miner *epicapi.EpicApi) error {
 	return nil
 }
 
-func VoltageControlLeadAcid(voltages VoltageArr, miner *epicapi.EpicApi) error {
-	avgVoltage := ClockAvgVoltage(voltages)
-	voltageDelta := avgVoltage - voltages.Voltages[len(voltages.Voltages)-1]
+func VoltageControlLeadAcid(voltages []float64, miner *epicapi.EpicApi) error {
+	avgVoltage := CalcAvgVoltage(&voltages)
+	voltageDelta := avgVoltage - voltages[len(voltages)-1]
 
 	switch {
 	case voltageDelta > 0.5:
@@ -60,16 +76,6 @@ func VoltageControlLeadAcid(voltages VoltageArr, miner *epicapi.EpicApi) error {
 		}
 	}
 	return nil
-}
-
-func ClockAvgVoltage(voltages VoltageArr) float64 {
-	var total float64
-
-	for _, voltage := range voltages.Voltages {
-		total += voltage
-	}
-
-	return (total / float64(len(voltages.Voltages)))
 }
 
 func checkMinerState(miner *epicapi.EpicApi) (bool, error) {
