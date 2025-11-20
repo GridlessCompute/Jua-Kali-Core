@@ -13,7 +13,7 @@ import (
 
 const (
 	SOC_LOWER_BOUND float64 = 75.0
-	MINER_IP        string  = "192.168.100.101"
+	MINER_IP        string  = "192.168.10.101"
 )
 
 func main() {
@@ -40,7 +40,7 @@ func main() {
 			case <-voltageTick.C:
 				if powerInfo.Soc > SOC_LOWER_BOUND {
 					fmt.Println("Battery SOC is Above 75%, Setting miner voltage...")
-					if err := control.VoltageControl(float64(powerInfo.Voltage), &miner); err != nil {
+					if err := control.VoltageControlBMS(float64(powerInfo.Voltage), &miner); err != nil {
 						fmt.Printf("Error whlie trying to set miner voltage: %v", err)
 					}
 					if err := miner.Post.Miner(true); err != nil {

@@ -1,12 +1,10 @@
 package socket
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
 
 	"github.com/GridlessCompute/epicapi"
@@ -14,6 +12,9 @@ import (
 )
 
 const SOCKET_PATH = "/tmp/bluecollar.sock"
+
+var CURRENT_IDS = []int{0, 1, 2}
+var VOLTAGE_IDS = []int{3}
 
 type (
 	Status struct {
@@ -30,6 +31,11 @@ type (
 		RejectedShares   float64
 		SubmittedShares  float64
 		LastAcceptedTime float64
+	}
+
+	Message struct {
+		Message float64 `json:"message"`
+		ID      float64 `json:"id"`
 	}
 
 	PowerInfo struct {
@@ -61,6 +67,21 @@ type (
 		Wallet string `json:"wallet"`
 		Worker string `json:"worker"`
 	}
+
+	PoolConfig struct {
+		Param struct {
+			Coin           string      `json:"coin"`
+			StratumConfigs []StratConf `json:"stratum_configs"`
+			UniqueID       bool        `json:"unique_id"`
+		} `json:"param"`
+		Password string `json:"password"`
+	}
+
+	StratConf struct {
+		Login    string `json:"login"`
+		Password string `json:"password"`
+		Pool     string `json:"pool"`
+	}
 )
 
 func NewRouter(
@@ -72,26 +93,16 @@ func NewRouter(
 ) (*gin.Engine, error) {
 	router := gin.Default()
 
-	// BELOW ONLY FOR TESTING
-	statusInfo.Network = true
-	statusInfo.Internal = true
-	statusInfo.Hardware = true
+	router.GET("/battery", GetBattery)
+	router.GET("/metrics/pool", poolInfo.GetMetricsPool) // To WebGUI
+	router.GET("/miner/pool", minerInfo.GetMinerPool)    // To WebGUI // Info pulled from poolinfo.json
 
-	/* ----- DONE ----- */
-	router.GET("/battery", getBattery)
-	router.GET("/metrics/pool", poolInfo.GetMetricsPool)     // To WebGUI
-	router.GET("/metrics/power/day", GetMetricsPowerDay)     // To WebGUI // Info pulled from prometheus
-	router.GET("/metrics/power/month", GetMetricsPowerMonth) // To WebGUI // Info pulled from prometheus
-	router.GET("/miner/pool", minerInfo.GetMinerPool)        // To WebGUI // Info pulled from poolinfo.json
-
-	router.POST("/amps", powerInfo.PostAmps) // From serial converter
-	router.POST("/battery", postBattery)
+	router.POST("/battery", postBattery)                  // From WebGUI
 	router.POST("/bms/current", powerInfo.PostBMSCurrent) // From serial converter
 	router.POST("/bms/soc", powerInfo.PostBmsSoc)         // From serial converter
 	router.POST("/bms/voltage", powerInfo.PostBmsVoltage) // From serial converter
-
-	/* ----- TODO ----- */
-	router.POST("/miner/pool", miner.PostMinerPool) // From WebGUI
+	router.POST("/miner/pool", miner.PostMinerPool)       // From WebGUI
+	router.POST("/serial", powerInfo.PostSerial)          // From serial converter
 
 	return router, nil
 }
@@ -144,7 +155,7 @@ func SocketServer(
 	return nil
 }
 
-func getBattery(ctx *gin.Context) {
+func GetBattery(ctx *gin.Context) {
 	var battInfo BatteryInfo
 
 	file, err := os.Open("battInfo.json")
@@ -223,19 +234,17 @@ func (p *PoolInfo) GetMetricsPool(ctx *gin.Context) {
 	})
 }
 
-// TODO: add internal get request for data from prometheus
-func GetMetricsPowerDay(ctx *gin.Context) {
-	ctx.JSON(200, gin.H{
-		"PLACEHOLDER": "NEED TO PULL FROM PROM",
-	})
-}
-
-// TODO: add internal get request for data from prometheus
-func GetMetricsPowerMonth(ctx *gin.Context) {
-	ctx.JSON(200, gin.H{
-		"PLACEHOLDER": "NEED TO PULL FROM PROM",
-	})
-}
+// func GetMetricsPowerDay(ctx *gin.Context) {
+// 	ctx.JSON(200, gin.H{
+// 		"PLACEHOLDER": "NEED TO PULL FROM PROM",
+// 	})
+// }
+//
+// func GetMetricsPowerMonth(ctx *gin.Context) {
+// 	ctx.JSON(200, gin.H{
+// 		"PLACEHOLDER": "NEED TO PULL FROM PROM",
+// 	})
+// }
 
 func (mi *MinerInfo) GetMinerPool(ctx *gin.Context) {
 	pools, err := ReadPoolJSON()
@@ -244,24 +253,24 @@ func (mi *MinerInfo) GetMinerPool(ctx *gin.Context) {
 		return
 	}
 
-	mi.Passwd = pools.Passwd
-	mi.Pool = pools.URL
-	mi.Worker = pools.Worker
-
 	ctx.JSON(200, gin.H{
-		"passwd": mi.Passwd,
-		"pool":   mi.Pool,
-		"worker": mi.Worker,
+		"passwd": pools.Passwd,
+		"url":    pools.URL,
+		"wallet": pools.Wallet,
+		"worker": pools.Worker,
 	})
 }
 
-func (p *PowerInfo) PostAmps(ctx *gin.Context) {
-	if err := ctx.BindJSON(&p.Amps); err != nil {
+func (p *PowerInfo) PostSerial(ctx *gin.Context) {
+	var msg Message
+	if err := ctx.BindJSON(&msg); err != nil {
 		fmt.Println(err)
+		ctx.JSON(500, gin.H{"message": err.Error()})
 		return
 	}
-	fmt.Printf("AMPS: %.02f\n", p.Amps)
-	ctx.IndentedJSON(200, p.Amps)
+
+	fmt.Printf("SERIAL IN: ID: %f VALUE: %.02f\n", msg.ID, msg.Message)
+	ctx.IndentedJSON(200, gin.H{"message": "success"})
 }
 
 func (p *PowerInfo) PostBMSCurrent(ctx *gin.Context) {
@@ -292,7 +301,6 @@ func (p *PowerInfo) PostBmsVoltage(ctx *gin.Context) {
 }
 
 func (m *Miner) PostMinerPool(ctx *gin.Context) {
-	var minerinfo MinerInfo
 	var poolInfo PoolsJSON
 
 	if err := ctx.BindJSON(&poolInfo); err != nil {
@@ -300,29 +308,24 @@ func (m *Miner) PostMinerPool(ctx *gin.Context) {
 		return
 	}
 
-	body, err := json.Marshal(minerinfo)
-	if err != nil {
-		ctx.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
-
-	// NOTE: this could be inline
-	poolInfo.Passwd = minerinfo.Passwd
-	poolInfo.URL = minerinfo.Pool
-	poolInfo.Worker = minerinfo.Worker
-
 	if err := WritePoolJSON(&poolInfo); err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 
-	res, err := http.Post(fmt.Sprintf("http://%s:4028/pool", m.IP), "application/json", bytes.NewBuffer(body))
-	if err != nil {
+	conf := epicapi.StratumConfig{
+		Login:    poolInfo.Wallet,
+		Password: poolInfo.Passwd,
+		Pool:     poolInfo.URL,
+	}
+
+	if err := m.Miner.Post.Coin([]epicapi.StratumConfig{conf}, "BTC", true); err != nil {
+		fmt.Println(err)
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 
-	ctx.IndentedJSON(200, gin.H{"message": res.Status})
+	ctx.IndentedJSON(200, gin.H{"message": "success"})
 }
 
 func postBattery(ctx *gin.Context) {
