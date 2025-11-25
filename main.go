@@ -5,10 +5,12 @@ import (
 	"bluecollarCore/src/data"
 	"bluecollarCore/src/socket"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/GridlessCompute/epicapi"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 const (
@@ -18,54 +20,58 @@ const (
 
 func main() {
 	var (
-		poolInfo  = socket.PoolInfo{}
-		powerInfo = socket.PowerInfo{}
-		status    = socket.Status{}
-		minerInfo = socket.MinerInfo{}
-		miner     = epicapi.EpicApi{}
-		gauges    = data.Gauges{}
+		poolInfo  = &socket.PoolInfo{}
+		powerInfo = &socket.PowerInfo{}
+		status    = &socket.Status{}
+		minerInfo = &socket.MinerInfo{}
+		miner     = &epicapi.EpicApi{}
+		gauges    = &data.Gauges{}
+		battInfo  = &socket.BatteryInfo{}
 		registry  = prometheus.NewRegistry()
 	)
 
 	gauges.CreateGauges(registry)
 
-	miner = *epicapi.New(MINER_IP, "4028", "letmein")
+	miner = epicapi.New(MINER_IP, "4028", "letmein")
 
 	go func() {
-		var voltageTick = time.NewTicker(30 * time.Second)
-		var dataTick = time.NewTicker(5 * time.Second)
+		var (
+			dataTick  = time.NewTicker(5 * time.Second)
+			minerTick = time.NewTicker(10 * time.Second)
+			cont      = control.NewControl(battInfo.MinimumVoltage, miner)
+		)
 
 		for {
 			select {
-			case <-voltageTick.C:
-				if powerInfo.Soc > SOC_LOWER_BOUND {
-					fmt.Println("Battery SOC is Above 75%, Setting miner voltage...")
-					if err := control.VoltageControlBMS(float64(powerInfo.Voltage), &miner); err != nil {
-						fmt.Printf("Error whlie trying to set miner voltage: %v", err)
-					}
-					if err := miner.Post.Miner(true); err != nil {
-						fmt.Printf("Error whlie trying to set miner on: %v", err)
-					}
-				} else {
-					fmt.Println("Battey SOC is below 75%, Stopping all mining...")
-					if err := miner.Post.Miner(false); err != nil {
-						fmt.Printf("error while trying to stop mining: %v", err)
-					}
-				}
 			case <-dataTick.C:
-				sum, err := data.GetMinerSummary(&miner)
-				if err != nil {
-					fmt.Printf("Error shile getting miner info: %v", err)
-				} else {
-					data.SetMinerMetrics(&gauges, sum)
-					data.SetBmsMetrics(&gauges, &powerInfo)
-				}
+				go func() {
+					gauges.SetBmsMetrics(powerInfo)
+					fmt.Printf("AUX_ONE: %f\n", powerInfo.CurrentOne)
+				}()
+			case <-minerTick.C:
+				go func() {
+					if err := cont.VoltageControlLeadAcidSimple(powerInfo.Voltage); err != nil {
+						fmt.Printf("Error While trying to control machine: %v", err)
+					}
+
+					sum, err := data.GetMinerSummary(miner)
+					if err != nil {
+						fmt.Printf("Error while getting miner info: %v", err)
+					} else {
+						gauges.SetMinerMetrics(sum)
+					}
+				}()
 			}
 		}
 	}()
 
-	// I believe this is a blocking FN
-	if err := socket.SocketServer(&poolInfo, &powerInfo, &status, &minerInfo, &miner, MINER_IP); err != nil {
+	go func() {
+		fmt.Println("Starting Prom")
+		http.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
+		fmt.Println(http.ListenAndServe(":2112", nil))
+	}()
+
+	if err := socket.SocketServer(poolInfo, powerInfo, status, minerInfo, miner, battInfo, MINER_IP); err != nil {
 		fmt.Println(err)
 	}
 }

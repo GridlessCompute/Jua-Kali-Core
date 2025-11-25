@@ -3,6 +3,9 @@ package control
 import (
 	"fmt"
 	"math"
+	"os/exec"
+	"strconv"
+	"time"
 
 	"github.com/GridlessCompute/epicapi"
 )
@@ -15,14 +18,103 @@ const (
 	MIN_VOLTAGE = 11.0
 )
 
-/*
-# BASIC STRUCTURE
-- Will run as a goroutine
-1) every 30(?) seconds this func will be called
-2) based off the base of 300MHz @ 11.5V, add 50MHz per 0.1V from 11.5V
-*/
+type Control struct {
+	LastMinerFrequency float64
+	MinVoltage         float64
+	LastMinerPOST      time.Time
+	Miner              *epicapi.EpicApi
+}
 
 var VoltageArr []float64
+
+func NewControl(minVoltage float64, miner *epicapi.EpicApi) *Control {
+	return &Control{
+		LastMinerFrequency: 0.0,
+		MinVoltage:         minVoltage,
+		LastMinerPOST:      time.Now(),
+		Miner:              miner,
+	}
+}
+
+func TogglePinOutput(state bool, pin int) error {
+	var power int = 0
+	if state {
+		power = 1
+	}
+
+	cmd := exec.Command("gpio", "-g", strconv.Itoa(pin), strconv.Itoa(power))
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("error running GPIO command: %w", err)
+	}
+
+	return nil
+}
+
+func (c *Control) VoltageControlLeadAcidSimple(voltage float64) error {
+	var (
+		newFreq           = calculateFrequencyFromBattVoltage(voltage)
+		hasVoltageChanged = c.LastMinerFrequency != newFreq
+		isMachinePending  = time.Since(c.LastMinerPOST) > time.Duration(45*time.Second)
+		isBelowMinVoltage = voltage < c.MinVoltage
+	)
+
+	minerState, err := checkMinerState(c.Miner)
+	if err != nil {
+		return fmt.Errorf("error while checking miner state: %w", err)
+	}
+
+	if isBelowMinVoltage {
+		fmt.Println("Current Voltage is below Minimum Voltage...")
+
+		if !minerState {
+			fmt.Println("Machine Is Already Off...")
+		}
+
+		fmt.Println("Machine Is On, Turning Off...")
+		if err := c.Miner.Post.Miner(false); err != nil {
+			return fmt.Errorf("error trying to stop mining: %v", err)
+		}
+
+		fmt.Println("Turning off Direct Power To Hashboard...")
+		if err := TogglePinOutput(false, 26); err != nil {
+			return fmt.Errorf("gpio err: %w", err)
+		}
+
+		return nil
+	}
+
+	if !hasVoltageChanged {
+		fmt.Println("No New Frequency To Set...")
+		return nil
+	}
+
+	if isMachinePending {
+		fmt.Println("Machine Still Pending, Waiting...")
+		return nil
+	}
+
+	if !minerState {
+		fmt.Println("Turning on Direct Power To Hashboard...")
+		if err := TogglePinOutput(true, 26); err != nil {
+			return fmt.Errorf("gpio err: %w", err)
+		}
+
+		fmt.Println("Machine Mining State Is False, Turning On Mining...")
+		c.LastMinerPOST = time.Now()
+		if err := c.Miner.Post.Miner(true); err != nil {
+			return fmt.Errorf("error trying to start mining: %w", err)
+		}
+		return nil
+	}
+
+	fmt.Println("Setting New Frequency...")
+	c.LastMinerPOST = time.Now()
+	if err := c.Miner.Post.Tune(newFreq, voltage); err != nil {
+		return fmt.Errorf("error trying to set newFreq: %w", err)
+	}
+
+	return nil
+}
 
 func RollingVoltage(v float64, arr []float64) {
 	VoltageArr = append(VoltageArr, v)
@@ -42,22 +134,18 @@ func CalcAvgVoltage(voltages *[]float64) float64 {
 	return (total / float64(len(VoltageArr)))
 }
 
-func VoltageControlBMS(batteryVoltage float64, miner *epicapi.EpicApi) error {
-	if err := miner.Post.Tune(
-		calculateFrequencyFromBattVoltage(batteryVoltage),
-		batteryVoltage,
-	); err != nil {
-		return fmt.Errorf("failed to set frequency and voltage to control board: %w", err)
-	}
-
-	return nil
-}
-
-func VoltageControlLeadAcid(voltages []float64, miner *epicapi.EpicApi) error {
-	avgVoltage := CalcAvgVoltage(&voltages)
-	voltageDelta := avgVoltage - voltages[len(voltages)-1]
+func VoltageControlLeadAcid(voltages []float64, minVoltage float64, miner *epicapi.EpicApi) error {
+	var (
+		avgVoltage   = CalcAvgVoltage(&voltages)
+		curVoltage   = voltages[len(voltages)-1]
+		voltageDelta = avgVoltage - curVoltage
+	)
 
 	switch {
+	case curVoltage < minVoltage:
+		if err := miner.Post.Miner(false); err != nil {
+			return fmt.Errorf("error trying to stop mining: %v", err)
+		}
 	case voltageDelta > 0.5:
 		mining, err := checkMinerState(miner)
 		if err != nil {
@@ -97,6 +185,17 @@ func checkMinerState(miner *epicapi.EpicApi) (bool, error) {
 	}
 
 	return false, nil
+}
+
+func VoltageControlBMS(batteryVoltage float64, miner *epicapi.EpicApi) error {
+	if err := miner.Post.Tune(
+		calculateFrequencyFromBattVoltage(batteryVoltage),
+		batteryVoltage,
+	); err != nil {
+		return fmt.Errorf("failed to set frequency and voltage to control board: %w", err)
+	}
+
+	return nil
 }
 
 func calculateFrequencyFromBattVoltage(battVoltage float64) float64 {
