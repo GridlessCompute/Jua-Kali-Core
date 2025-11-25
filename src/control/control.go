@@ -18,19 +18,27 @@ const (
 	MIN_VOLTAGE = 11.0
 )
 
+type ControlConf struct {
+	ClockJump  float64 `json:"clockjump"`
+	MinClock   float64 `json:"minclock"`
+	MaxClock   float64 `json:"maxclock"`
+	MinVoltage float64 `json:"minvoltage"`
+	MaxVoltage float64 `json:"maxvoltage"`
+}
+
 type Control struct {
 	LastMinerFrequency float64
-	MinVoltage         float64
+	Conf               ControlConf
 	LastMinerPOST      time.Time
 	Miner              *epicapi.EpicApi
 }
 
 var VoltageArr []float64
 
-func NewControl(minVoltage float64, miner *epicapi.EpicApi) *Control {
+func NewControl(controlConf ControlConf, miner *epicapi.EpicApi) *Control {
 	return &Control{
 		LastMinerFrequency: 0.0,
-		MinVoltage:         minVoltage,
+		Conf:               controlConf,
 		LastMinerPOST:      time.Now(),
 		Miner:              miner,
 	}
@@ -55,7 +63,7 @@ func (c *Control) VoltageControlLeadAcidSimple(voltage float64) error {
 		newFreq           = calculateFrequencyFromBattVoltage(voltage)
 		hasVoltageChanged = c.LastMinerFrequency != newFreq
 		isMachinePending  = time.Since(c.LastMinerPOST) > time.Duration(45*time.Second)
-		isBelowMinVoltage = voltage < c.MinVoltage
+		isBelowMinVoltage = voltage < c.Conf.MinVoltage
 	)
 
 	minerState, err := checkMinerState(c.Miner)

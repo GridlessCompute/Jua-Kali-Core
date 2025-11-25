@@ -1,7 +1,5 @@
 # bluecollarCore
 
-`bluecollarCore` is a monitoring and control system for a cryptocurrency miner and battery management system (BMS). It is written in Go and exposes metrics for Prometheus.
-
 ## Description
 
 This acts as a central API to receive data from the serial receiver and send data to the webGUI,
@@ -89,7 +87,35 @@ The application will start the following services:
 
 You can access the metrics at `http://localhost:2112/metrics`.
 
+### Configuration
+
+The `bluecollarCore` application uses a `config.json` file for its main configuration.
+This file is located in your user's configuration directory,
+specifically at `~/.config/juakaliCore/config.json` (on Linux systems).
+If the file does not exist, a default one will be created.
+
+Here's an example of the default `config.json` structure and its fields:
+
+```json
+{
+  "minerip": "192.168.10.101",
+  "socket": {
+    "socketfile": "/tmp/bluecollar.sock"
+  },
+  "control": {
+    "clockjump": 40,
+    "minclock": 275,
+    "maxclock": 700,
+    "minvoltage": 11.5,
+    "maxvoltage": 15
+  }
+}
 ```
 
-```
-
+- `minerip`: The IP address of the miner to connect to.
+- `socket.socketfile`: The path to the Unix domain socket file used for inter-process communication.
+- `control.clockjump`: Defines how much the clock speed can jump at a time.
+- `control.minclock`: The minimum clock speed for the miner.
+- `control.maxclock`: The maximum clock speed for the miner.
+- `control.minvoltage`: The minimum battery voltage threshold for miner operation.
+- `control.maxvoltage`: The maximum battery voltage threshold for miner operation.

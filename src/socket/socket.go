@@ -16,6 +16,10 @@ import (
 const SOCKET_PATH = "/tmp/bluecollar.sock"
 
 type (
+	Config struct {
+		SocketFile string `json:"socketfile"`
+	}
+
 	Status struct {
 		Network  bool
 		Internal bool
@@ -119,8 +123,8 @@ func NewRouter(
 	return router, nil
 }
 
-func NewListener() (net.Listener, error) {
-	listener, err := net.Listen("unix", SOCKET_PATH)
+func NewListener(config Config) (net.Listener, error) {
+	listener, err := net.Listen("unix", config.SocketFile)
 	if err != nil {
 		return nil, err
 	}
@@ -135,6 +139,7 @@ func SocketServer(
 	minerInfo *MinerInfo,
 	incomingMiner *epicapi.EpicApi,
 	battInfo *BatteryInfo,
+	conf Config,
 	minerIP string,
 ) error {
 	if err := os.RemoveAll(SOCKET_PATH); err != nil {
@@ -155,7 +160,7 @@ func SocketServer(
 		return err
 	}
 
-	l, err := NewListener()
+	l, err := NewListener(conf)
 	if err != nil {
 		return err
 	}
