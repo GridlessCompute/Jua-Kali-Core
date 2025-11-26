@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	CLOCK_JUMP  = 40
+	CLOCK_JUMP  = 20
 	MAX_CLOCK   = 700
-	MAX_VOLTAGE = 13.0
-	MIN_CLOCK   = 250
-	MIN_VOLTAGE = 11.0
+	MAX_VOLTAGE = 13.5
+	MIN_CLOCK   = 300
+	MIN_VOLTAGE = 11.5
 )
 
 type ControlConf struct {
@@ -27,48 +27,90 @@ type ControlConf struct {
 }
 
 type Control struct {
-	LastMinerFrequency float64
-	Conf               ControlConf
-	LastMinerPOST      time.Time
-	Miner              *epicapi.EpicApi
+	LastMinerFrequency   float64
+	TargetMinerFrequency float64
+	VoltageArr           []float64
+	Conf                 ControlConf
+	LastMinerPOST        time.Time
+	Miner                *epicapi.EpicApi
 }
 
-var VoltageArr []float64
-
 func NewControl(controlConf ControlConf, miner *epicapi.EpicApi) *Control {
+	initFreq, err := getCurrentClock(miner)
+	if err != nil {
+		fmt.Printf("Could not get current miner Frequency defaulting to 300: %v\n", err)
+	}
+
+	if initFreq == 0.0 {
+		initFreq = 300.0
+	}
+
 	return &Control{
-		LastMinerFrequency: 0.0,
+		LastMinerFrequency: initFreq,
 		Conf:               controlConf,
 		LastMinerPOST:      time.Now(),
 		Miner:              miner,
 	}
 }
 
-func TogglePinOutput(state bool, pin int) error {
-	var power int = 0
-	if state {
-		power = 1
+func (c *Control) freqPID() float64 {
+	delta := c.TargetMinerFrequency - c.LastMinerFrequency
+	delta = delta * 0.75
+	newFreq := c.LastMinerFrequency + delta
+
+	newFreq = newFreq / 10
+
+	switch {
+	case newFreq > 0:
+		newFreq = math.Ceil(newFreq)
+	case newFreq < 0:
+		newFreq = math.Floor(newFreq)
 	}
 
-	cmd := exec.Command("gpio", "-g", strconv.Itoa(pin), strconv.Itoa(power))
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("error running GPIO command: %w", err)
-	}
+	newFreq = newFreq * 10
 
-	return nil
+	fmt.Printf("PID frequency: %f\n", newFreq)
+
+	return newFreq
 }
 
-func (c *Control) VoltageControlLeadAcidSimple(voltage float64) error {
+func getCurrentClock(miner *epicapi.EpicApi) (float64, error) {
+	sum, err := miner.Get.Summary()
+	if err != nil {
+		return 0, err
+	}
+
+	for _, hb := range sum.HBs {
+		return hb.CoreClockAvg, nil
+	}
+
+	return 0, nil
+}
+
+func (c *Control) VoltageControlSimple(voltage float64) error {
+	c.TargetMinerFrequency = c.calculateFrequencyFromVoltage(voltage)
+
 	var (
-		newFreq           = calculateFrequencyFromBattVoltage(voltage)
+		newFreq           = c.freqPID()
 		hasVoltageChanged = c.LastMinerFrequency != newFreq
 		isMachinePending  = time.Since(c.LastMinerPOST) > time.Duration(45*time.Second)
 		isBelowMinVoltage = voltage < c.Conf.MinVoltage
+		minerState        = false
 	)
 
-	minerState, err := checkMinerState(c.Miner)
+	state, err := c.checkMinerState()
 	if err != nil {
 		return fmt.Errorf("error while checking miner state: %w", err)
+	}
+
+	switch state {
+	case 0:
+		minerState = false
+	case 1:
+		minerState = true
+	case 2:
+		isMachinePending = true
+		c.LastMinerPOST = time.Now()
 	}
 
 	if isBelowMinVoltage {
@@ -76,16 +118,12 @@ func (c *Control) VoltageControlLeadAcidSimple(voltage float64) error {
 
 		if !minerState {
 			fmt.Println("Machine Is Already Off...")
+			return nil
 		}
 
 		fmt.Println("Machine Is On, Turning Off...")
 		if err := c.Miner.Post.Miner(false); err != nil {
 			return fmt.Errorf("error trying to stop mining: %v", err)
-		}
-
-		fmt.Println("Turning off Direct Power To Hashboard...")
-		if err := TogglePinOutput(false, 26); err != nil {
-			return fmt.Errorf("gpio err: %w", err)
 		}
 
 		return nil
@@ -102,11 +140,6 @@ func (c *Control) VoltageControlLeadAcidSimple(voltage float64) error {
 	}
 
 	if !minerState {
-		fmt.Println("Turning on Direct Power To Hashboard...")
-		if err := TogglePinOutput(true, 26); err != nil {
-			return fmt.Errorf("gpio err: %w", err)
-		}
-
 		fmt.Println("Machine Mining State Is False, Turning On Mining...")
 		c.LastMinerPOST = time.Now()
 		if err := c.Miner.Post.Miner(true); err != nil {
@@ -117,6 +150,7 @@ func (c *Control) VoltageControlLeadAcidSimple(voltage float64) error {
 
 	fmt.Println("Setting New Frequency...")
 	c.LastMinerPOST = time.Now()
+	c.LastMinerFrequency = newFreq
 	if err := c.Miner.Post.Tune(newFreq, voltage); err != nil {
 		return fmt.Errorf("error trying to set newFreq: %w", err)
 	}
@@ -124,95 +158,55 @@ func (c *Control) VoltageControlLeadAcidSimple(voltage float64) error {
 	return nil
 }
 
-func RollingVoltage(v float64, arr []float64) {
-	VoltageArr = append(VoltageArr, v)
-	if len(VoltageArr) > 100 {
-		excess := len(VoltageArr) - 100
-		VoltageArr = VoltageArr[excess:]
-	}
-}
-
-func CalcAvgVoltage(voltages *[]float64) float64 {
+func (c *Control) calcAvgVoltage() float64 {
 	var total float64
 
-	for _, voltage := range *voltages {
+	for _, voltage := range c.VoltageArr {
 		total += voltage
 	}
 
-	return (total / float64(len(VoltageArr)))
+	return (total / float64(len(c.VoltageArr)))
 }
 
-func VoltageControlLeadAcid(voltages []float64, minVoltage float64, miner *epicapi.EpicApi) error {
-	var (
-		avgVoltage   = CalcAvgVoltage(&voltages)
-		curVoltage   = voltages[len(voltages)-1]
-		voltageDelta = avgVoltage - curVoltage
-	)
-
-	switch {
-	case curVoltage < minVoltage:
-		if err := miner.Post.Miner(false); err != nil {
-			return fmt.Errorf("error trying to stop mining: %v", err)
-		}
-	case voltageDelta > 0.5:
-		mining, err := checkMinerState(miner)
-		if err != nil {
-			return fmt.Errorf("error in voltage control Pb: %v", err)
-		}
-
-		if mining {
-			newFrequency := calculateFrequencyFromBattVoltage(avgVoltage)
-			if err := miner.Post.Tune(newFrequency, avgVoltage); err != nil {
-				return fmt.Errorf("error while setting new voltage: %v", err)
-			}
-		}
-	case voltageDelta < -0.5:
-		if err := miner.Post.Miner(false); err != nil {
-			return fmt.Errorf("error trying to stop mining: %v", err)
-		}
-	}
-	return nil
-}
-
-func checkMinerState(miner *epicapi.EpicApi) (bool, error) {
-	res, err := miner.Get.Hashrate()
+func (c *Control) checkMinerState() (int, error) {
+	/// 0 -> off
+	/// 1 -> mining
+	/// 2 -> adjusting
+	res, err := c.Miner.Get.Summary()
 	if err != nil {
-		return false, fmt.Errorf("error getting miner summary: %v", err)
+		return 0, fmt.Errorf("error getting miner summary: %v", err)
 	}
 
-	for _, hb := range res {
-		var total float64 = 0.0
-
-		for _, v := range hb.Total {
-			total += v
-		}
-
-		if total > 0 {
-			return true, nil
-		}
+	if res.Status.OperatingState == "Idling" {
+		fmt.Println("Machine is idle")
+		return 0, nil
 	}
 
-	return false, nil
+	if res.Status.OperatingState == "AdjustingClockVoltage" {
+		fmt.Println("Machine is adjusting")
+		return 2, nil
+	}
+
+	fmt.Printf("Machine state is Currently: %s\n", res.Status.OperatingState)
+	return 1, nil
 }
 
-func VoltageControlBMS(batteryVoltage float64, miner *epicapi.EpicApi) error {
-	if err := miner.Post.Tune(
-		calculateFrequencyFromBattVoltage(batteryVoltage),
-		batteryVoltage,
-	); err != nil {
-		return fmt.Errorf("failed to set frequency and voltage to control board: %w", err)
+func (c *Control) rollingVoltage(v float64) {
+	c.VoltageArr = append(c.VoltageArr, v)
+	if len(c.VoltageArr) > 100 {
+		excess := len(c.VoltageArr) - 100
+		c.VoltageArr = c.VoltageArr[excess:]
 	}
-
-	return nil
 }
 
-func calculateFrequencyFromBattVoltage(battVoltage float64) float64 {
-	fmt.Println(battVoltage)
+func (c *Control) calculateFrequencyFromVoltage(battVoltage float64) float64 {
 	switch {
-	case battVoltage <= MIN_VOLTAGE:
+	case battVoltage <= c.Conf.MinVoltage:
+		fmt.Println("Voltage too low, turning off...")
 		return 0.0
-	case battVoltage >= MAX_VOLTAGE:
-		return MAX_CLOCK
+	case battVoltage >= c.Conf.MaxVoltage:
+		fmt.Println("Capable of max voltage...")
+		return c.Conf.MaxClock
 	default:
 		var (
 			delta     float64
@@ -221,14 +215,34 @@ func calculateFrequencyFromBattVoltage(battVoltage float64) float64 {
 		// Find the delta between current voltage and the base voltage
 		// Divide the delta by 0.10 to get the ammount of voltage steps
 		// Round off the value to make life easy
-		delta = battVoltage - MIN_VOLTAGE
+		delta = battVoltage - c.Conf.MinVoltage
 		delta = delta / 0.10
 		delta = math.Round(delta)
 		// Calc additional voltage based on delta
 		// add the base clock to calculated value to get new frequency
-		frequency = CLOCK_JUMP * delta
-		frequency = frequency + MIN_CLOCK
+		frequency = c.Conf.ClockJump * delta
+		frequency = frequency + c.Conf.MinClock
+
+		// Cleaning
+		frequency = min(frequency, c.Conf.MaxClock)
+		frequency = max(frequency, c.Conf.MinClock)
+
+		fmt.Printf("New Frequency target is: %f\n", frequency)
 
 		return frequency
 	}
+}
+
+func togglePinOutput(state bool, pin int) error {
+	var power int = 0
+	if state {
+		power = 1
+	}
+
+	cmd := exec.Command("gpio", "-g", strconv.Itoa(pin), strconv.Itoa(power))
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("error running GPIO command: %w", err)
+	}
+
+	return nil
 }

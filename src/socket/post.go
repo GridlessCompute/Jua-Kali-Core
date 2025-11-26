@@ -20,8 +20,6 @@ func (p *PowerInfo) PostSerial(ctx *gin.Context) {
 		return
 	}
 
-	fmt.Printf("ID: %s VAL: %f\n", msg.ID, msg.Message)
-
 	switch msg.ID {
 	case "0":
 		p.CurrentOne = msg.Message
@@ -33,7 +31,6 @@ func (p *PowerInfo) PostSerial(ctx *gin.Context) {
 		p.Voltage = msg.Message
 	}
 
-	fmt.Printf("SERIAL IN: ID: %s VALUE: %.02f\n", msg.ID, msg.Message)
 	ctx.IndentedJSON(200, gin.H{"message": "success"})
 }
 

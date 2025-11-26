@@ -107,6 +107,7 @@ func NewRouter(
 	miner *Miner,
 	battInfo *BatteryInfo,
 ) (*gin.Engine, error) {
+	gin.DefaultWriter = io.Discard
 	router := gin.Default()
 
 	router.GET("/battery", GetBattery)

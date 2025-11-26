@@ -55,15 +55,15 @@ func makeConfigIfNeeded() error {
 			SocketFile: "/tmp/bluecollar.sock",
 		},
 		Control: control.ControlConf{
-			ClockJump:  40,
-			MinClock:   275,
+			ClockJump:  20,
+			MinClock:   300,
 			MaxClock:   700,
 			MinVoltage: 11.5,
-			MaxVoltage: 15,
+			MaxVoltage: 13.5,
 		},
 	}
 
-	conf, err := json.Marshal(basicConfig)
+	conf, err := json.MarshalIndent(basicConfig, "", "  ")
 	if err != nil {
 		return fmt.Errorf("error processing basic config: %w", err)
 	}
@@ -71,13 +71,22 @@ func makeConfigIfNeeded() error {
 	confDir, err := os.UserConfigDir()
 	if err != nil {
 		return fmt.Errorf("error fetching config dir: %w", err)
+
 	}
 
-	_, err = os.Stat(filepath.Join(confDir, "juakaliCore", "config.json"))
+	folderpath := filepath.Join(confDir, "juakaliCore")
+	confPath := filepath.Join(folderpath, "config.json")
+
+	_, err = os.Stat(confPath)
 	if os.IsNotExist(err) {
-		if err := os.WriteFile("config.json", conf, 0644); err != nil {
-			return fmt.Errorf("error creating new basic config: %w", err)
+		if err := os.Mkdir(folderpath, 0755); err != nil {
+			return fmt.Errorf("error creating new basic config folder: %w", err)
 		}
+
+		if err := os.WriteFile(confPath, conf, 0644); err != nil {
+			return fmt.Errorf("error creating new basic config folder: %w", err)
+		}
+
 		fmt.Println("Created new basic config...")
 	} else if err != nil {
 		return fmt.Errorf("error while checking for file: %w", err)
@@ -102,11 +111,14 @@ func main() {
 
 	if err := makeConfigIfNeeded(); err != nil {
 		fmt.Printf("Error while checking if need make new config: %v\n", err)
+		fmt.Println("EXITING...")
+		os.Exit(1)
 	}
 
 	conf, err := readConfig()
 	if err != nil {
 		fmt.Printf("Error while reading config: %v\n", err)
+		fmt.Println("EXITING...")
 		os.Exit(1)
 	}
 
@@ -125,20 +137,20 @@ func main() {
 			select {
 			case <-dataTick.C:
 				go func() {
-					gauges.SetBmsMetrics(powerInfo)
-					fmt.Printf("AUX_ONE: %f\n", powerInfo.CurrentOne)
-				}()
-			case <-minerTick.C:
-				go func() {
-					if err := cont.VoltageControlLeadAcidSimple(powerInfo.Voltage); err != nil {
-						fmt.Printf("Error While trying to control machine: %v", err)
-					}
+					gauges.SetPowerMetrics(powerInfo)
 
 					sum, err := data.GetMinerSummary(miner)
 					if err != nil {
 						fmt.Printf("Error while getting miner info: %v", err)
-					} else {
-						gauges.SetMinerMetrics(sum)
+						return
+					}
+
+					gauges.SetMinerMetrics(sum)
+				}()
+			case <-minerTick.C:
+				go func() {
+					if err := cont.VoltageControlSimple(powerInfo.Voltage); err != nil {
+						fmt.Printf("Error While trying to control machine: %v", err)
 					}
 				}()
 			}
@@ -146,9 +158,13 @@ func main() {
 	}()
 
 	go func() {
-		fmt.Println("Starting Prom")
+		fmt.Println("Starting Prometheus Data Server...")
 		http.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
-		fmt.Println(http.ListenAndServe(":2112", nil))
+		if err := http.ListenAndServe(":2112", nil); err != nil {
+			fmt.Printf("Error While running Prometheus data server: %v\n", err)
+			fmt.Println("EXITING...")
+			os.Exit(1)
+		}
 	}()
 
 	if err := socket.SocketServer(
@@ -161,6 +177,8 @@ func main() {
 		conf.Socket,
 		MINER_IP,
 	); err != nil {
-		fmt.Println(err)
+		fmt.Printf("Error while running Linux socket API: %v\n", err)
+		fmt.Println("EXITING...")
+		os.Exit(1)
 	}
 }

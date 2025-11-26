@@ -93,7 +93,7 @@ func (g *Gauges) SetMinerMetrics(data *epicapi.SummaryResult) {
 	g.NetworkDifficulty.Set(data.Session.Difficulty)
 }
 
-func (g *Gauges) SetBmsMetrics(data *socket.PowerInfo) {
+func (g *Gauges) SetPowerMetrics(data *socket.PowerInfo) {
 	data.Lock()
 	defer data.Unlock()
 	g.BmsSoc.Set(data.BMSSoc)
