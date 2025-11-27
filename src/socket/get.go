@@ -1,37 +1,12 @@
 package socket
 
 import (
-	"encoding/json"
-	"io"
-	"os"
-	"path/filepath"
-
 	"github.com/gin-gonic/gin"
 )
 
 func GetBattery(ctx *gin.Context) {
-	var battInfo BatteryInfo
-
-	home, err := os.UserHomeDir()
+	battInfo, err := ReadBattInfo()
 	if err != nil {
-		ctx.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
-
-	file, err := os.Open(filepath.Join(home, "battInfo.json"))
-	if err != nil {
-		ctx.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
-	defer file.Close()
-
-	byteVal, err := io.ReadAll(file)
-	if err != nil {
-		ctx.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
-
-	if err := json.Unmarshal(byteVal, &battInfo); err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}

@@ -3,8 +3,6 @@ package control
 import (
 	"fmt"
 	"math"
-	"os/exec"
-	"strconv"
 	"time"
 
 	"github.com/GridlessCompute/epicapi"
@@ -19,11 +17,13 @@ const (
 )
 
 type ControlConf struct {
-	ClockJump  float64 `json:"clockjump"`
-	MinClock   float64 `json:"minclock"`
-	MaxClock   float64 `json:"maxclock"`
-	MinVoltage float64 `json:"minvoltage"`
-	MaxVoltage float64 `json:"maxvoltage"`
+	ClockJump       float64 `json:"clockjump"`
+	MinClock        float64 `json:"minclock"`
+	MaxClock        float64 `json:"maxclock"`
+	MinMinerVoltage float64 `json:"minminervoltage"`
+	MaxMinerVoltage float64 `json:"maxminervoltage"`
+	MinBattVoltage  float64 `json:"minbattvoltage"`
+	MaxBattVoltage  float64 `json:"maxbattvoltage"`
 }
 
 type Control struct {
@@ -53,27 +53,6 @@ func NewControl(controlConf ControlConf, miner *epicapi.EpicApi) *Control {
 	}
 }
 
-func (c *Control) freqPID() float64 {
-	delta := c.TargetMinerFrequency - c.LastMinerFrequency
-	delta = delta * 0.75
-	newFreq := c.LastMinerFrequency + delta
-
-	newFreq = newFreq / 10
-
-	switch {
-	case newFreq > 0:
-		newFreq = math.Ceil(newFreq)
-	case newFreq < 0:
-		newFreq = math.Floor(newFreq)
-	}
-
-	newFreq = newFreq * 10
-
-	fmt.Printf("PID frequency: %f\n", newFreq)
-
-	return newFreq
-}
-
 func getCurrentClock(miner *epicapi.EpicApi) (float64, error) {
 	sum, err := miner.Get.Summary()
 	if err != nil {
@@ -87,15 +66,21 @@ func getCurrentClock(miner *epicapi.EpicApi) (float64, error) {
 	return 0, nil
 }
 
-func (c *Control) VoltageControlSimple(voltage float64) error {
+func (c *Control) VoltageControlSimple(voltageIn float64) error {
+	c.rollingVoltage(voltageIn)
+	voltage := c.calcAvgVoltage()
 	c.TargetMinerFrequency = c.calculateFrequencyFromVoltage(voltage)
+	fmt.Printf("Current Voltage: %f | Avg Voltage: %f\n", voltageIn, voltage)
 
 	var (
-		newFreq           = c.freqPID()
-		hasVoltageChanged = c.LastMinerFrequency != newFreq
-		isMachinePending  = time.Since(c.LastMinerPOST) > time.Duration(45*time.Second)
-		isBelowMinVoltage = voltage < c.Conf.MinVoltage
-		minerState        = false
+		newFreq                float64 = c.freqPID()
+		hasVoltageChanged      bool    = c.LastMinerFrequency != newFreq
+		isMachinePending       bool    = time.Since(c.LastMinerPOST) > time.Duration(45*time.Second)
+		isBelowMinMinerVoltage bool    = voltage < c.Conf.MinMinerVoltage
+		isBelowMinBattVoltage  bool    = voltage < c.Conf.MinBattVoltage
+		isAboveTurnOnVoltage   bool    = voltage > c.Conf.MaxBattVoltage
+		isVoltageTooLow        bool    = isBelowMinMinerVoltage || isBelowMinBattVoltage
+		minerState             bool    = false
 	)
 
 	state, err := c.checkMinerState()
@@ -113,7 +98,8 @@ func (c *Control) VoltageControlSimple(voltage float64) error {
 		c.LastMinerPOST = time.Now()
 	}
 
-	if isBelowMinVoltage {
+	switch {
+	case isVoltageTooLow:
 		fmt.Println("Current Voltage is below Minimum Voltage...")
 
 		if !minerState {
@@ -127,35 +113,89 @@ func (c *Control) VoltageControlSimple(voltage float64) error {
 		}
 
 		return nil
-	}
 
-	if !hasVoltageChanged {
+	case !hasVoltageChanged:
 		fmt.Println("No New Frequency To Set...")
 		return nil
-	}
 
-	if isMachinePending {
+	case isMachinePending:
 		fmt.Println("Machine Still Pending, Waiting...")
 		return nil
-	}
 
-	if !minerState {
+	case !isAboveTurnOnVoltage:
+		fmt.Println("Voltage has not yet reached turn on level, waiting...")
+		return nil
+
+	case !minerState:
 		fmt.Println("Machine Mining State Is False, Turning On Mining...")
 		c.LastMinerPOST = time.Now()
+
 		if err := c.Miner.Post.Miner(true); err != nil {
 			return fmt.Errorf("error trying to start mining: %w", err)
 		}
+
+		return nil
+
+	default:
+		fmt.Println("Setting New Frequency...")
+		c.LastMinerPOST = time.Now()
+		c.LastMinerFrequency = newFreq
+
+		if err := c.Miner.Post.Tune(newFreq, voltage); err != nil {
+			return fmt.Errorf("error trying to set newFreq: %w", err)
+		}
+
 		return nil
 	}
 
-	fmt.Println("Setting New Frequency...")
-	c.LastMinerPOST = time.Now()
-	c.LastMinerFrequency = newFreq
-	if err := c.Miner.Post.Tune(newFreq, voltage); err != nil {
-		return fmt.Errorf("error trying to set newFreq: %w", err)
-	}
-
-	return nil
+	// if isVoltageTooLow {
+	// 	fmt.Println("Current Voltage is below Minimum Voltage...")
+	//
+	// 	if !minerState {
+	// 		fmt.Println("Machine Is Already Off...")
+	// 		return nil
+	// 	}
+	//
+	// 	fmt.Println("Machine Is On, Turning Off...")
+	// 	if err := c.Miner.Post.Miner(false); err != nil {
+	// 		return fmt.Errorf("error trying to stop mining: %v", err)
+	// 	}
+	//
+	// 	return nil
+	// }
+	//
+	// if !hasVoltageChanged {
+	// 	fmt.Println("No New Frequency To Set...")
+	// 	return nil
+	// }
+	//
+	// if isMachinePending {
+	// 	fmt.Println("Machine Still Pending, Waiting...")
+	// 	return nil
+	// }
+	//
+	// if !isAboveTurnOnVoltage {
+	// 	fmt.Println("Voltage has not yet reached turn on level, waiting...")
+	// 	return nil
+	// }
+	//
+	// if !minerState {
+	// 	fmt.Println("Machine Mining State Is False, Turning On Mining...")
+	// 	c.LastMinerPOST = time.Now()
+	// 	if err := c.Miner.Post.Miner(true); err != nil {
+	// 		return fmt.Errorf("error trying to start mining: %w", err)
+	// 	}
+	// 	return nil
+	// }
+	//
+	// fmt.Println("Setting New Frequency...")
+	// c.LastMinerPOST = time.Now()
+	// c.LastMinerFrequency = newFreq
+	// if err := c.Miner.Post.Tune(newFreq, voltage); err != nil {
+	// 	return fmt.Errorf("error trying to set newFreq: %w", err)
+	// }
+	//
+	// return nil
 }
 
 func (c *Control) calcAvgVoltage() float64 {
@@ -166,6 +206,40 @@ func (c *Control) calcAvgVoltage() float64 {
 	}
 
 	return (total / float64(len(c.VoltageArr)))
+}
+
+func (c *Control) calculateFrequencyFromVoltage(battVoltage float64) float64 {
+	switch {
+	case battVoltage <= c.Conf.MinMinerVoltage:
+		fmt.Println("Voltage too low, turning off...")
+		return 0.0
+	case battVoltage >= c.Conf.MaxMinerVoltage:
+		fmt.Println("Capable of max voltage...")
+		return c.Conf.MaxClock
+	default:
+		var (
+			delta     float64
+			frequency float64
+		)
+		// Find the delta between current voltage and the base voltage
+		// Divide the delta by 0.10 to get the ammount of voltage steps
+		// Round off the value to make life easy
+		delta = battVoltage - c.Conf.MinMinerVoltage
+		delta = delta / 0.10
+		delta = math.Round(delta)
+		// Calc additional voltage based on delta
+		// add the base clock to calculated value to get new frequency
+		frequency = c.Conf.ClockJump * delta
+		frequency = frequency + c.Conf.MinClock
+
+		// Cleaning
+		frequency = min(frequency, c.Conf.MaxClock)
+		frequency = max(frequency, c.Conf.MinClock)
+
+		fmt.Printf("New Frequency target is: %f\n", frequency)
+
+		return frequency
+	}
 }
 
 func (c *Control) checkMinerState() (int, error) {
@@ -191,58 +265,45 @@ func (c *Control) checkMinerState() (int, error) {
 	return 1, nil
 }
 
+func (c *Control) freqPID() float64 {
+	delta := c.TargetMinerFrequency - c.LastMinerFrequency
+	delta = delta * 0.75
+	newFreq := c.LastMinerFrequency + delta
+
+	newFreq = newFreq / 10
+
+	switch {
+	case newFreq > 0:
+		newFreq = math.Ceil(newFreq)
+	case newFreq < 0:
+		newFreq = math.Floor(newFreq)
+	}
+
+	newFreq = newFreq * 10
+
+	fmt.Printf("PID frequency: %f\n", newFreq)
+
+	return newFreq
+}
+
 func (c *Control) rollingVoltage(v float64) {
 	c.VoltageArr = append(c.VoltageArr, v)
-	if len(c.VoltageArr) > 100 {
-		excess := len(c.VoltageArr) - 100
+	if len(c.VoltageArr) > 3 {
+		excess := len(c.VoltageArr) - 3
 		c.VoltageArr = c.VoltageArr[excess:]
 	}
 }
 
-func (c *Control) calculateFrequencyFromVoltage(battVoltage float64) float64 {
-	switch {
-	case battVoltage <= c.Conf.MinVoltage:
-		fmt.Println("Voltage too low, turning off...")
-		return 0.0
-	case battVoltage >= c.Conf.MaxVoltage:
-		fmt.Println("Capable of max voltage...")
-		return c.Conf.MaxClock
-	default:
-		var (
-			delta     float64
-			frequency float64
-		)
-		// Find the delta between current voltage and the base voltage
-		// Divide the delta by 0.10 to get the ammount of voltage steps
-		// Round off the value to make life easy
-		delta = battVoltage - c.Conf.MinVoltage
-		delta = delta / 0.10
-		delta = math.Round(delta)
-		// Calc additional voltage based on delta
-		// add the base clock to calculated value to get new frequency
-		frequency = c.Conf.ClockJump * delta
-		frequency = frequency + c.Conf.MinClock
-
-		// Cleaning
-		frequency = min(frequency, c.Conf.MaxClock)
-		frequency = max(frequency, c.Conf.MinClock)
-
-		fmt.Printf("New Frequency target is: %f\n", frequency)
-
-		return frequency
-	}
-}
-
-func togglePinOutput(state bool, pin int) error {
-	var power int = 0
-	if state {
-		power = 1
-	}
-
-	cmd := exec.Command("gpio", "-g", strconv.Itoa(pin), strconv.Itoa(power))
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("error running GPIO command: %w", err)
-	}
-
-	return nil
-}
+// func togglePinOutput(state bool, pin int) error {
+// 	var power int = 0
+// 	if state {
+// 		power = 1
+// 	}
+//
+// 	cmd := exec.Command("gpio", "-g", strconv.Itoa(pin), strconv.Itoa(power))
+// 	if err := cmd.Run(); err != nil {
+// 		return fmt.Errorf("error running GPIO command: %w", err)
+// 	}
+//
+// 	return nil
+// }

@@ -17,8 +17,7 @@ import (
 )
 
 const (
-	SOC_LOWER_BOUND float64 = 75.0
-	MINER_IP        string  = "192.168.10.101"
+	MINER_IP string = "192.168.10.101"
 )
 
 type Config struct {
@@ -33,7 +32,7 @@ func readConfig() (*Config, error) {
 		return nil, fmt.Errorf("error fetching config dir: %w", err)
 	}
 
-	file, err := os.Open(filepath.Join(confDir, "juakaliCore", "config.json"))
+	file, err := os.Open(filepath.Join(confDir, "juakali", "coreConfig.json"))
 	if err != nil {
 		return nil, fmt.Errorf("error opening config file: %w", err)
 	}
@@ -55,11 +54,11 @@ func makeConfigIfNeeded() error {
 			SocketFile: "/tmp/bluecollar.sock",
 		},
 		Control: control.ControlConf{
-			ClockJump:  20,
-			MinClock:   300,
-			MaxClock:   700,
-			MinVoltage: 11.5,
-			MaxVoltage: 13.5,
+			ClockJump:       20,
+			MinClock:        300,
+			MaxClock:        700,
+			MinMinerVoltage: 11.5,
+			MaxMinerVoltage: 13.5,
 		},
 	}
 
@@ -74,17 +73,22 @@ func makeConfigIfNeeded() error {
 
 	}
 
-	folderpath := filepath.Join(confDir, "juakaliCore")
-	confPath := filepath.Join(folderpath, "config.json")
+	folderpath := filepath.Join(confDir, "juakali")
+	confPath := filepath.Join(folderpath, "coreConfig.json")
+
+	_, err = os.Stat(folderpath)
+	if os.IsNotExist(err) {
+		if err := os.Mkdir(folderpath, 0755); err != nil {
+			return fmt.Errorf("error creating new config folder: %w", err)
+		}
+
+		fmt.Println("Created New Conf Dir...")
+	}
 
 	_, err = os.Stat(confPath)
 	if os.IsNotExist(err) {
-		if err := os.Mkdir(folderpath, 0755); err != nil {
-			return fmt.Errorf("error creating new basic config folder: %w", err)
-		}
-
 		if err := os.WriteFile(confPath, conf, 0644); err != nil {
-			return fmt.Errorf("error creating new basic config folder: %w", err)
+			return fmt.Errorf("error creating new config folder: %w", err)
 		}
 
 		fmt.Println("Created new basic config...")
@@ -109,6 +113,7 @@ func main() {
 		registry  = prometheus.NewRegistry()
 	)
 
+	// Get Config
 	if err := makeConfigIfNeeded(); err != nil {
 		fmt.Printf("Error while checking if need make new config: %v\n", err)
 		fmt.Println("EXITING...")
@@ -122,10 +127,25 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Populate Prom Metrics
 	gauges.CreateGauges(registry)
 
+	// Create Miner
 	miner = epicapi.New(conf.MinerIP, "4028", "letmein")
 
+	// Get Saved Batter Config
+	pulledbattinfo, err := socket.ReadBattInfo()
+	if err != nil {
+		fmt.Printf("Error trying to read battinfo: %v\nUsing fallback values", err)
+		conf.Control.MaxBattVoltage = 12.75
+		conf.Control.MinBattVoltage = 11.75
+	} else {
+		battInfo = pulledbattinfo
+		conf.Control.MaxBattVoltage = pulledbattinfo.MaximumVoltage
+		conf.Control.MinBattVoltage = pulledbattinfo.MinimumVoltage
+	}
+
+	// Main Control Loop
 	go func() {
 		var (
 			dataTick  = time.NewTicker(5 * time.Second)
@@ -157,6 +177,7 @@ func main() {
 		}
 	}()
 
+	// Metrics Loop
 	go func() {
 		fmt.Println("Starting Prometheus Data Server...")
 		http.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
@@ -167,6 +188,7 @@ func main() {
 		}
 	}()
 
+	// Socket Server
 	if err := socket.SocketServer(
 		poolInfo,
 		powerInfo,

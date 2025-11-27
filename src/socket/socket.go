@@ -66,6 +66,7 @@ type (
 	BatteryInfo struct {
 		Type           string  `json:"type"`
 		MinimumVoltage float64 `json:"minimum_voltage"`
+		MaximumVoltage float64 `json:"maximum_voltage"`
 	}
 
 	PoolsJSON struct {
@@ -177,14 +178,17 @@ func SocketServer(
 func ReadPoolJSON() (*PoolsJSON, error) {
 	var poolinfo PoolsJSON
 
-	home, err := os.UserHomeDir()
+	confDir, err := os.UserConfigDir()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Failed to get user config dir: %w\n", err)
 	}
 
-	file, err := os.Open(filepath.Join(home, "poolinfo.json"))
+	folderPath := filepath.Join(confDir, "juakali")
+	infoPath := filepath.Join(folderPath, "poolinfo.json")
+
+	file, err := os.Open(infoPath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open poolinfo json file: %W", err)
+		return nil, fmt.Errorf("Failed to open poolinfo.json: %w\n", err)
 	}
 	defer file.Close()
 
@@ -201,17 +205,71 @@ func ReadPoolJSON() (*PoolsJSON, error) {
 }
 
 func WritePoolJSON(data *PoolsJSON) error {
+	confDir, err := os.UserConfigDir()
+	if err != nil {
+		return fmt.Errorf("Failed to get user config dir: %w\n", err)
+	}
+
+	folderPath := filepath.Join(confDir, "juakali")
+	infoPath := filepath.Join(folderPath, "poolinfo.json")
+
 	updatedJSON, err := json.MarshalIndent(data, "", "\t")
 	if err != nil {
 		return fmt.Errorf("failed to update poolinfo JSON: %W", err)
 	}
 
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(home, "poolinfo.json"), updatedJSON, 0644); err != nil {
+	if err := os.WriteFile(infoPath, updatedJSON, 0644); err != nil {
 		return fmt.Errorf("failed to write to poolinfo json file: %w", err)
+	}
+
+	return nil
+}
+
+func ReadBattInfo() (*BatteryInfo, error) {
+	var battInfo BatteryInfo
+
+	confDir, err := os.UserConfigDir()
+	if err != nil {
+		return nil, fmt.Errorf("Failed to get user config dir: %w\n", err)
+	}
+
+	folderPath := filepath.Join(confDir, "juakali")
+	infoPath := filepath.Join(folderPath, "battinfo.json")
+
+	file, err := os.Open(infoPath)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to open battinfo.json: %w\n", err)
+	}
+	defer file.Close()
+
+	byteVal, err := io.ReadAll(file)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read battinfo.json: %w\n", err)
+	}
+
+	if err := json.Unmarshal(byteVal, &battInfo); err != nil {
+		return nil, fmt.Errorf("failed to parse battinfo.json: %w\n", err)
+	}
+
+	return &battInfo, nil
+}
+
+func WriteBattInfo(data *BatteryInfo) error {
+	confDir, err := os.UserConfigDir()
+	if err != nil {
+		return fmt.Errorf("Failed to get user config dir: %w\n", err)
+	}
+
+	folderPath := filepath.Join(confDir, "juakali")
+	infoPath := filepath.Join(folderPath, "battinfo.json")
+
+	updatedJSON, err := json.MarshalIndent(data, "", "\t")
+	if err != nil {
+		return fmt.Errorf("failed to update battinfo JSON: %W", err)
+	}
+
+	if err := os.WriteFile(infoPath, updatedJSON, 0644); err != nil {
+		return fmt.Errorf("failed to write to battinfo json file: %w", err)
 	}
 
 	return nil

@@ -1,10 +1,7 @@
 package socket
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/GridlessCompute/epicapi"
 	"github.com/gin-gonic/gin"
@@ -103,19 +100,7 @@ func postBattery(ctx *gin.Context) {
 		return
 	}
 
-	updatedJSON, err := json.MarshalIndent(value, "", "\t")
-	if err != nil {
-		ctx.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		ctx.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
-
-	if err := os.WriteFile(filepath.Join(home, "battInfo.json"), updatedJSON, 0644); err != nil {
+	if err := WriteBattInfo(&value); err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
