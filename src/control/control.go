@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bluecollarCore/src/socket"
 	"fmt"
 	"math"
 	"time"
@@ -22,8 +23,7 @@ type ControlConf struct {
 	MaxClock        float64 `json:"maxclock"`
 	MinMinerVoltage float64 `json:"minminervoltage"`
 	MaxMinerVoltage float64 `json:"maxminervoltage"`
-	MinBattVoltage  float64 `json:"minbattvoltage"`
-	MaxBattVoltage  float64 `json:"maxbattvoltage"`
+	BattInfo        *socket.BatteryInfo
 }
 
 type Control struct {
@@ -75,10 +75,10 @@ func (c *Control) VoltageControlSimple(voltageIn float64) error {
 	var (
 		newFreq                float64 = c.freqPID()
 		hasVoltageChanged      bool    = c.LastMinerFrequency != newFreq
-		isMachinePending       bool    = time.Since(c.LastMinerPOST) > time.Duration(45*time.Second)
+		isMachinePending       bool    = time.Since(c.LastMinerPOST) < time.Duration(45*time.Second)
 		isBelowMinMinerVoltage bool    = voltage < c.Conf.MinMinerVoltage
-		isBelowMinBattVoltage  bool    = voltage < c.Conf.MinBattVoltage
-		isAboveTurnOnVoltage   bool    = voltage > c.Conf.MaxBattVoltage
+		isBelowMinBattVoltage  bool    = voltage < c.Conf.BattInfo.MinimumVoltage
+		isAboveTurnOnVoltage   bool    = voltage > c.Conf.BattInfo.MaximumVoltage
 		isVoltageTooLow        bool    = isBelowMinMinerVoltage || isBelowMinBattVoltage
 		minerState             bool    = false
 	)

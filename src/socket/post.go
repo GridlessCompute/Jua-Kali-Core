@@ -1,9 +1,11 @@
 package socket
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"net/http"
 
-	"github.com/GridlessCompute/epicapi"
 	"github.com/gin-gonic/gin"
 )
 
@@ -64,6 +66,21 @@ func (p *PowerInfo) PostBmsVoltage(ctx *gin.Context) {
 	ctx.IndentedJSON(200, p.BMSVoltage)
 }
 
+type PoolStruct struct {
+	Param struct {
+		Coin           string           `json:"coin"`
+		StratumConfigs []StratumConfigs `json:"stratum_configs"`
+		UniqueID       bool             `json:"unique_id"`
+	} `json:"param"`
+	Password string `json:"password"`
+}
+
+type StratumConfigs struct {
+	Login    string `json:"login"`
+	Password string `json:"password"`
+	Pool     string `json:"pool"`
+}
+
 func (m *Miner) PostMinerPool(ctx *gin.Context) {
 	var poolInfo PoolsJSON
 
@@ -77,19 +94,33 @@ func (m *Miner) PostMinerPool(ctx *gin.Context) {
 		return
 	}
 
-	conf := epicapi.StratumConfig{
-		Login:    poolInfo.Wallet,
+	stratConf := StratumConfigs{
+		Login:    poolInfo.Worker,
 		Password: poolInfo.Passwd,
 		Pool:     poolInfo.URL,
 	}
 
-	if err := m.Miner.Post.Coin([]epicapi.StratumConfig{conf}, "BTC", true); err != nil {
+	conf := PoolStruct{}
+	conf.Param.Coin = "BTC"
+	conf.Param.StratumConfigs = []StratumConfigs{stratConf}
+	conf.Param.UniqueID = true
+	conf.Password = "letmein"
+
+	json, err := json.Marshal(conf)
+	if err != nil {
 		fmt.Println(err)
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 
-	ctx.IndentedJSON(200, gin.H{"message": "success"})
+	res, err := http.Post(fmt.Sprintf("http://%s:4028/coin", m.IP), "application/json", bytes.NewReader(json))
+	if err != nil {
+		fmt.Println(err)
+		ctx.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+
+	ctx.IndentedJSON(res.StatusCode, gin.H{"message": "success"})
 }
 
 func postBattery(ctx *gin.Context) {

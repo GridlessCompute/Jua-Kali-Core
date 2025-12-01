@@ -137,12 +137,11 @@ func main() {
 	pulledbattinfo, err := socket.ReadBattInfo()
 	if err != nil {
 		fmt.Printf("Error trying to read battinfo: %v\nUsing fallback values", err)
-		conf.Control.MaxBattVoltage = 12.75
-		conf.Control.MinBattVoltage = 11.75
+		conf.Control.BattInfo.MaximumVoltage = 12.75
+		conf.Control.BattInfo.MinimumVoltage = 11.75
 	} else {
 		battInfo = pulledbattinfo
-		conf.Control.MaxBattVoltage = pulledbattinfo.MaximumVoltage
-		conf.Control.MinBattVoltage = pulledbattinfo.MinimumVoltage
+		conf.Control.BattInfo = battInfo
 	}
 
 	// Main Control Loop
@@ -169,6 +168,16 @@ func main() {
 				}()
 			case <-minerTick.C:
 				go func() {
+					pulledbattinfo, err := socket.ReadBattInfo()
+					if err != nil {
+						fmt.Printf("Error trying to read battinfo: %v\nUsing fallback values", err)
+						conf.Control.BattInfo.MaximumVoltage = 12.75
+						conf.Control.BattInfo.MinimumVoltage = 11.75
+					} else {
+						battInfo = pulledbattinfo
+						conf.Control.BattInfo = battInfo
+					}
+
 					if err := cont.VoltageControlSimple(powerInfo.Voltage); err != nil {
 						fmt.Printf("Error While trying to control machine: %v", err)
 					}
