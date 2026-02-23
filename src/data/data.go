@@ -12,17 +12,17 @@ type (
 	BlueCollarData struct{}
 	Gauges         struct {
 		// From Miner
-		AverageLatency    prometheus.Gauge
-		StartupTimeStamp  prometheus.Gauge
-		Uptime            prometheus.Gauge
-		LastWorkTime      prometheus.Gauge
-		WorkReceived      prometheus.Gauge
-		AverageMhs        prometheus.Gauge
-		AcceptedShares    prometheus.Gauge
-		RejectedShares    prometheus.Gauge
-		SubmittedShares   prometheus.Gauge
-		LastAcceptedTime  prometheus.Gauge
-		NetworkDifficulty prometheus.Gauge
+		AverageLatency    *prometheus.GaugeVec
+		StartupTimeStamp  *prometheus.GaugeVec
+		Uptime            *prometheus.GaugeVec
+		LastWorkTime      *prometheus.GaugeVec
+		WorkReceived      *prometheus.GaugeVec
+		AverageMhs        *prometheus.GaugeVec
+		AcceptedShares    *prometheus.GaugeVec
+		RejectedShares    *prometheus.GaugeVec
+		SubmittedShares   *prometheus.GaugeVec
+		LastAcceptedTime  *prometheus.GaugeVec
+		NetworkDifficulty *prometheus.GaugeVec
 		// From Serial Middle Man
 		BmsSoc     prometheus.Gauge
 		BmsCurrent prometheus.Gauge
@@ -36,17 +36,17 @@ type (
 )
 
 func (g *Gauges) CreateGauges(reg *prometheus.Registry) {
-	g.AverageLatency = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_average_latency", Help: "Average latency to pool"})
-	g.StartupTimeStamp = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_machine_startup_timestamp", Help: "Startup time of machine"})
-	g.Uptime = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_machine_uptime", Help: "current uptime of machine"})
-	g.LastWorkTime = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_last_work_time", Help: "Time of last work"})
-	g.WorkReceived = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_work_received", Help: "Total(?) work received"})
-	g.AverageMhs = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_average_hashrate", Help: "Average hashrate to pool"})
-	g.AcceptedShares = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_accepted_shares", Help: "Shares accepted by pool"})
-	g.RejectedShares = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_rejected_shares", Help: "Share rejected by pool"})
-	g.SubmittedShares = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_submitted_shares", Help: "Shares submitted to pool"})
-	g.LastAcceptedTime = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_last_accepted_time", Help: "Time of last accepted work by pool"})
-	g.NetworkDifficulty = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_network_difficulty", Help: "Dificulty of newtwork"})
+	g.AverageLatency = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_pool_average_latency", Help: "Average latency to pool"}, []string{"mac_id"})
+	g.StartupTimeStamp = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_machine_startup_timestamp", Help: "Startup time of machine"}, []string{"mac_id"})
+	g.Uptime = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_machine_uptime", Help: "current uptime of machine"}, []string{"mac_id"})
+	g.LastWorkTime = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_pool_last_work_time", Help: "Time of last work"}, []string{"mac_id"})
+	g.WorkReceived = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_pool_work_received", Help: "Total(?) work received"}, []string{"mac_id"})
+	g.AverageMhs = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_pool_average_hashrate", Help: "Average hashrate to pool"}, []string{"mac_id"})
+	g.AcceptedShares = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_pool_accepted_shares", Help: "Shares accepted by pool"}, []string{"mac_id"})
+	g.RejectedShares = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_pool_rejected_shares", Help: "Share rejected by pool"}, []string{"mac_id"})
+	g.SubmittedShares = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_pool_submitted_shares", Help: "Shares submitted to pool"}, []string{"mac_id"})
+	g.LastAcceptedTime = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_pool_last_accepted_time", Help: "Time of last accepted work by pool"}, []string{"mac_id"})
+	g.NetworkDifficulty = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "bluecollar_pool_network_difficulty", Help: "Dificulty of newtwork"}, []string{"mac_id"})
 
 	g.BmsSoc = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_bms_soc", Help: "Battery state of charge"})
 	g.BmsCurrent = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_bms_current", Help: "Battery current"})
@@ -80,17 +80,17 @@ func (g *Gauges) CreateGauges(reg *prometheus.Registry) {
 }
 
 func (g *Gauges) SetMinerMetrics(data *epicapi.SummaryResult) {
-	g.AverageLatency.Set(data.Stratum.AverageLatency)
-	g.StartupTimeStamp.Set(data.Session.StartupTimestamp)
-	g.Uptime.Set(data.Session.Uptime)
-	g.LastWorkTime.Set(data.Session.LastWorkTimestamp)
-	g.WorkReceived.Set(data.Session.WorkReceived)
-	g.AverageMhs.Set(data.Session.AverageMHs)
-	g.AcceptedShares.Set(data.Session.Accepted)
-	g.RejectedShares.Set(data.Session.Rejected)
-	g.SubmittedShares.Set(data.Session.Submitted)
-	g.LastAcceptedTime.Set(data.Session.LastAcceptedShareTimestamp)
-	g.NetworkDifficulty.Set(data.Session.Difficulty)
+	g.AverageLatency.WithLabelValues(data.Hostname).Set(data.Stratum.AverageLatency)
+	g.StartupTimeStamp.WithLabelValues(data.Hostname).Set(data.Session.StartupTimestamp)
+	g.Uptime.WithLabelValues(data.Hostname).Set(data.Session.Uptime)
+	g.LastWorkTime.WithLabelValues(data.Hostname).Set(data.Session.LastWorkTimestamp)
+	g.WorkReceived.WithLabelValues(data.Hostname).Set(data.Session.WorkReceived)
+	g.AverageMhs.WithLabelValues(data.Hostname).Set(data.Session.AverageMHs)
+	g.AcceptedShares.WithLabelValues(data.Hostname).Set(data.Session.Accepted)
+	g.RejectedShares.WithLabelValues(data.Hostname).Set(data.Session.Rejected)
+	g.SubmittedShares.WithLabelValues(data.Hostname).Set(data.Session.Submitted)
+	g.LastAcceptedTime.WithLabelValues(data.Hostname).Set(data.Session.LastAcceptedShareTimestamp)
+	g.NetworkDifficulty.WithLabelValues(data.Hostname).Set(data.Session.Difficulty)
 }
 
 func (g *Gauges) SetPowerMetrics(data *socket.PowerInfo) {

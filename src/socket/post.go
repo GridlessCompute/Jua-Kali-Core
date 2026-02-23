@@ -19,15 +19,60 @@ func (p *PowerInfo) PostSerial(ctx *gin.Context) {
 		return
 	}
 
-	switch msg.ID {
-	case "0":
-		p.CurrentOne = msg.Message
-	case "1":
-		p.CurrentTwo = msg.Message
-	case "2":
-		p.CurrentThree = msg.Message
-	case "3":
-		p.Voltage = msg.Message
+	for _, m := range msg.Message {
+		switch m.Channel {
+		// NOTE: Machine 1
+		case 0:
+			p.CurrentOne = m.Value
+		case 1:
+			p.CurrentTwo = m.Value
+
+		// NOTE: Machine 2
+		case 2:
+			p.CurrentThree = m.Value
+		case 3:
+			p.Voltage = m.Value
+
+		// NOTE: Machine 3
+		case 4:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+		case 5:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+
+		// NOTE: Machine 4
+		case 6:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+		case 7:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+
+		// NOTE: Unused
+		case 8:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+		case 9:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+		case 10:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+		case 11:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+
+		// NOTE: +12V
+		case 12:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+
+		// NOTE: +24V
+		case 13:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+
+		// NOTE: +36V
+		case 14:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+
+		// NOTE: +48V
+		case 15:
+			fmt.Printf("%s - %v\n", m.Name, m.Value)
+		default:
+			fmt.Printf("Unrecognized ID\n")
+		}
 	}
 
 	ctx.IndentedJSON(200, gin.H{"message": "success"})

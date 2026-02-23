@@ -37,8 +37,13 @@ type (
 	}
 
 	Message struct {
-		Message float64 `json:"message"`
-		ID      string  `json:"id"`
+		Message []Data `json:"msg"`
+	}
+
+	Data struct {
+		Channel int     `json:"channel"`
+		Name    string  `json:"name"`
+		Value   float64 `json:"value"`
 	}
 
 	PowerInfo struct {

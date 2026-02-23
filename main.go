@@ -1,14 +1,13 @@
 package main
 
 import (
+	"bluecollarCore/src/config"
 	"bluecollarCore/src/control"
 	"bluecollarCore/src/data"
 	"bluecollarCore/src/socket"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/GridlessCompute/epicapi"
@@ -19,87 +18,6 @@ import (
 const (
 	MINER_IP string = "192.168.10.101"
 )
-
-type Config struct {
-	MinerIP string              `json:"minerip"`
-	Socket  socket.Config       `json:"socket"`
-	Control control.ControlConf `json:"control"`
-}
-
-func readConfig() (*Config, error) {
-	confDir, err := os.UserConfigDir()
-	if err != nil {
-		return nil, fmt.Errorf("error fetching config dir: %w", err)
-	}
-
-	file, err := os.Open(filepath.Join(confDir, "juakali", "coreConfig.json"))
-	if err != nil {
-		return nil, fmt.Errorf("error opening config file: %w", err)
-	}
-	defer file.Close()
-
-	var conf Config
-	decoder := json.NewDecoder(file)
-	if err := decoder.Decode(&conf); err != nil {
-		return nil, fmt.Errorf("error decoding config: %w", err)
-	}
-
-	return &conf, nil
-}
-
-func makeConfigIfNeeded() error {
-	basicConfig := Config{
-		MinerIP: "192.168.10.101",
-		Socket: socket.Config{
-			SocketFile: "/tmp/bluecollar.sock",
-		},
-		Control: control.ControlConf{
-			ClockJump:       20,
-			MinClock:        300,
-			MaxClock:        700,
-			MinMinerVoltage: 11.5,
-			MaxMinerVoltage: 13.5,
-		},
-	}
-
-	conf, err := json.MarshalIndent(basicConfig, "", "  ")
-	if err != nil {
-		return fmt.Errorf("error processing basic config: %w", err)
-	}
-
-	confDir, err := os.UserConfigDir()
-	if err != nil {
-		return fmt.Errorf("error fetching config dir: %w", err)
-
-	}
-
-	folderpath := filepath.Join(confDir, "juakali")
-	confPath := filepath.Join(folderpath, "coreConfig.json")
-
-	_, err = os.Stat(folderpath)
-	if os.IsNotExist(err) {
-		if err := os.Mkdir(folderpath, 0755); err != nil {
-			return fmt.Errorf("error creating new config folder: %w", err)
-		}
-
-		fmt.Println("Created New Conf Dir...")
-	}
-
-	_, err = os.Stat(confPath)
-	if os.IsNotExist(err) {
-		if err := os.WriteFile(confPath, conf, 0644); err != nil {
-			return fmt.Errorf("error creating new config folder: %w", err)
-		}
-
-		fmt.Println("Created new basic config...")
-	} else if err != nil {
-		return fmt.Errorf("error while checking for file: %w", err)
-	} else {
-		fmt.Println("Found Config File...")
-	}
-
-	return nil
-}
 
 func main() {
 	var (
@@ -114,29 +32,23 @@ func main() {
 	)
 
 	// Get Config
-	if err := makeConfigIfNeeded(); err != nil {
+	if err := config.MakeConfigIfNeeded(); err != nil {
 		fmt.Printf("Error while checking if need make new config: %v\n", err)
 		fmt.Println("EXITING...")
 		os.Exit(1)
 	}
 
-	conf, err := readConfig()
+	conf, err := config.ReadConfig()
 	if err != nil {
 		fmt.Printf("Error while reading config: %v\n", err)
 		fmt.Println("EXITING...")
 		os.Exit(1)
 	}
 
-	// Populate Prom Metrics
-	gauges.CreateGauges(registry)
-
-	// Create Miner
-	miner = epicapi.New(conf.MinerIP, "4028", "letmein")
-
-	// Get Saved Batter Config
+	// Get Saved Battery Config
 	pulledbattinfo, err := socket.ReadBattInfo()
 	if err != nil {
-		fmt.Printf("Error trying to read battinfo: %v\nUsing fallback values", err)
+		fmt.Printf("Error trying to read battinfo, Using fallback values: %v\n", err)
 		conf.Control.BattInfo.MaximumVoltage = 12.75
 		conf.Control.BattInfo.MinimumVoltage = 11.75
 	} else {
@@ -144,49 +56,63 @@ func main() {
 		conf.Control.BattInfo = battInfo
 	}
 
+	// Populate Prom Metrics
+	// TODO: 5: Modify to work with TODO-4
+	gauges.CreateGauges(registry)
+
+	// TODO: 2: Dynamically create miners
+	var Miners []*epicapi.EpicApi
+	for _, ip := range conf.MinerIP {
+		Miners = append(Miners, epicapi.New(ip, "4028", "letmein"))
+	}
+
 	// Main Control Loop
-	go func() {
-		var (
-			dataTick  = time.NewTicker(5 * time.Second)
-			minerTick = time.NewTicker(10 * time.Second)
-			cont      = control.NewControl(conf.Control, miner)
-		)
+	// TODO: 3: Dynamically control miners
+	for _, miner := range Miners {
+		go func() {
+			var (
+				dataTick  = time.NewTicker(5 * time.Second)
+				minerTick = time.NewTicker(10 * time.Second)
+				cont      = control.NewControl(conf.Control, miner)
+			)
 
-		for {
-			select {
-			case <-dataTick.C:
-				go func() {
-					gauges.SetPowerMetrics(powerInfo)
+			for {
+				select {
+				case <-dataTick.C:
+					go func() {
+						gauges.SetPowerMetrics(powerInfo)
 
-					sum, err := data.GetMinerSummary(miner)
-					if err != nil {
-						fmt.Printf("Error while getting miner info: %v", err)
-						return
-					}
+						sum, err := data.GetMinerSummary(miner)
+						if err != nil {
+							fmt.Printf("Error while getting miner info: %v", err)
+							return
+						}
 
-					gauges.SetMinerMetrics(sum)
-				}()
-			case <-minerTick.C:
-				go func() {
-					pulledbattinfo, err := socket.ReadBattInfo()
-					if err != nil {
-						fmt.Printf("Error trying to read battinfo: %v\nUsing fallback values", err)
-						conf.Control.BattInfo.MaximumVoltage = 12.75
-						conf.Control.BattInfo.MinimumVoltage = 11.75
-					} else {
-						battInfo = pulledbattinfo
-						conf.Control.BattInfo = battInfo
-					}
+						gauges.SetMinerMetrics(sum)
+					}()
+				case <-minerTick.C:
+					go func() {
+						pulledbattinfo, err := socket.ReadBattInfo()
+						if err != nil {
+							fmt.Printf("Error trying to read battinfo: %v\nUsing fallback values", err)
+							conf.Control.BattInfo.MaximumVoltage = 12.75
+							conf.Control.BattInfo.MinimumVoltage = 11.75
+						} else {
+							battInfo = pulledbattinfo
+							conf.Control.BattInfo = battInfo
+						}
 
-					if err := cont.VoltageControlSimple(powerInfo.Voltage); err != nil {
-						fmt.Printf("Error While trying to control machine: %v", err)
-					}
-				}()
+						if err := cont.VoltageControlSimple(powerInfo.Voltage); err != nil {
+							fmt.Printf("Error While trying to control machine: %v", err)
+						}
+					}()
+				}
 			}
-		}
-	}()
+		}()
+	}
 
 	// Metrics Loop
+	// TODO: 4: Reconfigure Prom server to capture and tag miner data by MACID
 	go func() {
 		fmt.Println("Starting Prometheus Data Server...")
 		http.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))

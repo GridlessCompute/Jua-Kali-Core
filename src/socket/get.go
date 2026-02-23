@@ -26,18 +26,6 @@ func (p *PoolInfo) GetMetricsPool(ctx *gin.Context) {
 	})
 }
 
-// func GetMetricsPowerDay(ctx *gin.Context) {
-// 	ctx.JSON(200, gin.H{
-// 		"PLACEHOLDER": "NEED TO PULL FROM PROM",
-// 	})
-// }
-//
-// func GetMetricsPowerMonth(ctx *gin.Context) {
-// 	ctx.JSON(200, gin.H{
-// 		"PLACEHOLDER": "NEED TO PULL FROM PROM",
-// 	})
-// }
-
 func (mi *MinerInfo) GetMinerPool(ctx *gin.Context) {
 	pools, err := ReadPoolJSON()
 	if err != nil {

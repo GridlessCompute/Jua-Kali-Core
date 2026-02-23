@@ -17,23 +17,25 @@ const (
 	MIN_VOLTAGE = 11.5
 )
 
-type ControlConf struct {
-	ClockJump       float64 `json:"clockjump"`
-	MinClock        float64 `json:"minclock"`
-	MaxClock        float64 `json:"maxclock"`
-	MinMinerVoltage float64 `json:"minminervoltage"`
-	MaxMinerVoltage float64 `json:"maxminervoltage"`
-	BattInfo        *socket.BatteryInfo
-}
+type (
+	ControlConf struct {
+		ClockJump       float64 `json:"clockjump"`
+		MinClock        float64 `json:"minclock"`
+		MaxClock        float64 `json:"maxclock"`
+		MinMinerVoltage float64 `json:"minminervoltage"`
+		MaxMinerVoltage float64 `json:"maxminervoltage"`
+		BattInfo        *socket.BatteryInfo
+	}
 
-type Control struct {
-	LastMinerFrequency   float64
-	TargetMinerFrequency float64
-	VoltageArr           []float64
-	Conf                 ControlConf
-	LastMinerPOST        time.Time
-	Miner                *epicapi.EpicApi
-}
+	Control struct {
+		LastMinerFrequency   float64
+		TargetMinerFrequency float64
+		VoltageArr           []float64
+		Conf                 ControlConf
+		LastMinerPOST        time.Time
+		Miner                *epicapi.EpicApi
+	}
+)
 
 func NewControl(controlConf ControlConf, miner *epicapi.EpicApi) *Control {
 	initFreq, err := getCurrentClock(miner)
