@@ -38,7 +38,7 @@ Core functionalities:
    go build -o ~/juakaliCore
    ```
 
-### Systemd Serivce
+### Systemd Service
 
 1. Create and edit service file:
 
@@ -89,12 +89,11 @@ You can access the metrics at `http://localhost:2112/metrics`.
 
 ### Configuration
 
-The `bluecollarCore` application uses a `config.json` file for its main configuration.
-This file is located in your user's configuration directory,
-specifically at `~/.config/juakaliCore/config.json` (on Linux systems).
-If the file does not exist, a default one will be created.
+The `bluecollarCore` application uses multiple configuration files located in your user's configuration directory, specifically at `~/.config/juakali/` (on Linux systems). If the folder or files do not exist, default ones will be created.
 
-Here's an example of the default `config.json` structure and its fields:
+#### 1. coreConfig.json
+
+This is the main configuration file.
 
 ```json
 {
@@ -103,11 +102,11 @@ Here's an example of the default `config.json` structure and its fields:
     "socketfile": "/tmp/bluecollar.sock"
   },
   "control": {
-    "clockjump": 40,
-    "minclock": 275,
+    "clockjump": 20,
+    "minclock": 300,
     "maxclock": 700,
-    "minvoltage": 11.5,
-    "maxvoltage": 15
+    "minminervoltage": 11.5,
+    "maxminervoltage": 13.5
   }
 }
 ```
@@ -117,5 +116,39 @@ Here's an example of the default `config.json` structure and its fields:
 - `control.clockjump`: Defines how much the clock speed can jump at a time.
 - `control.minclock`: The minimum clock speed for the miner.
 - `control.maxclock`: The maximum clock speed for the miner.
-- `control.minvoltage`: The minimum battery voltage threshold for miner operation.
-- `control.maxvoltage`: The maximum battery voltage threshold for miner operation.
+- `control.minminervoltage`: The minimum battery voltage threshold for miner operation.
+- `control.maxminervoltage`: The maximum battery voltage threshold for miner operation.
+
+#### 2. battinfo.json
+
+Stores battery-specific thresholds and type.
+
+```json
+{
+  "type": "Lifepo4",
+  "minimum_voltage": 11.75,
+  "maximum_voltage": 12.75
+}
+```
+
+#### 3. poolinfo.json
+
+Stores miner pool credentials.
+
+```json
+{
+  "passwd": "x",
+  "url": "stratum+tcp://pool.example.com:3333",
+  "wallet": "your_wallet_address",
+  "worker": "worker_name"
+}
+```
+
+## Architecture
+
+The project is organized into several internal packages:
+
+- `config`: Handles all configuration I/O and shared settings.
+- `control`: Contains the core miner control loop and PID-like logic.
+- `data`: Manages Prometheus metrics definition and updates.
+- `socket`: Implements the Unix socket API for communication with the WebGUI and other local services.

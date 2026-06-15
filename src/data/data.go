@@ -8,75 +8,63 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-type (
-	BlueCollarData struct{}
-	Gauges         struct {
-		// From Miner
-		AverageLatency    prometheus.Gauge
-		StartupTimeStamp  prometheus.Gauge
-		Uptime            prometheus.Gauge
-		LastWorkTime      prometheus.Gauge
-		WorkReceived      prometheus.Gauge
-		AverageMhs        prometheus.Gauge
-		AcceptedShares    prometheus.Gauge
-		RejectedShares    prometheus.Gauge
-		SubmittedShares   prometheus.Gauge
-		LastAcceptedTime  prometheus.Gauge
-		NetworkDifficulty prometheus.Gauge
-		// From Serial Middle Man
-		BmsSoc     prometheus.Gauge
-		BmsCurrent prometheus.Gauge
-		BmsVoltage prometheus.Gauge
+type Gauges struct {
+	// From Miner
+	AverageLatency    prometheus.Gauge
+	StartupTimeStamp  prometheus.Gauge
+	Uptime            prometheus.Gauge
+	LastWorkTime      prometheus.Gauge
+	WorkReceived      prometheus.Gauge
+	AverageMhs        prometheus.Gauge
+	AcceptedShares    prometheus.Gauge
+	RejectedShares    prometheus.Gauge
+	SubmittedShares   prometheus.Gauge
+	LastAcceptedTime  prometheus.Gauge
+	NetworkDifficulty prometheus.Gauge
+	// From Serial Middle Man
+	BmsSoc     prometheus.Gauge
+	BmsCurrent prometheus.Gauge
+	BmsVoltage prometheus.Gauge
 
-		CurrentSensorOne   prometheus.Gauge
-		CurrentSensorTwo   prometheus.Gauge
-		CurrentSensorThree prometheus.Gauge
-		VoltageDivider     prometheus.Gauge
-	}
-)
+	CurrentSensorOne   prometheus.Gauge
+	CurrentSensorTwo   prometheus.Gauge
+	CurrentSensorThree prometheus.Gauge
+	VoltageDivider     prometheus.Gauge
+}
 
 func (g *Gauges) CreateGauges(reg *prometheus.Registry) {
-	g.AverageLatency = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_average_latency", Help: "Average latency to pool"})
-	g.StartupTimeStamp = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_machine_startup_timestamp", Help: "Startup time of machine"})
-	g.Uptime = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_machine_uptime", Help: "current uptime of machine"})
-	g.LastWorkTime = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_last_work_time", Help: "Time of last work"})
-	g.WorkReceived = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_work_received", Help: "Total(?) work received"})
-	g.AverageMhs = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_average_hashrate", Help: "Average hashrate to pool"})
-	g.AcceptedShares = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_accepted_shares", Help: "Shares accepted by pool"})
-	g.RejectedShares = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_rejected_shares", Help: "Share rejected by pool"})
-	g.SubmittedShares = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_submitted_shares", Help: "Shares submitted to pool"})
-	g.LastAcceptedTime = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_last_accepted_time", Help: "Time of last accepted work by pool"})
-	g.NetworkDifficulty = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_pool_network_difficulty", Help: "Dificulty of newtwork"})
+	metrics := []struct {
+		gauge *prometheus.Gauge
+		name  string
+		help  string
+	}{
+		{&g.AverageLatency, "bluecollar_pool_average_latency", "Average latency to pool"},
+		{&g.StartupTimeStamp, "bluecollar_machine_startup_timestamp", "Startup time of machine"},
+		{&g.Uptime, "bluecollar_machine_uptime", "current uptime of machine"},
+		{&g.LastWorkTime, "bluecollar_pool_last_work_time", "Time of last work"},
+		{&g.WorkReceived, "bluecollar_pool_work_received", "Total(?) work received"},
+		{&g.AverageMhs, "bluecollar_pool_average_hashrate", "Average hashrate to pool"},
+		{&g.AcceptedShares, "bluecollar_pool_accepted_shares", "Shares accepted by pool"},
+		{&g.RejectedShares, "bluecollar_pool_rejected_shares", "Share rejected by pool"},
+		{&g.SubmittedShares, "bluecollar_pool_submitted_shares", "Shares submitted to pool"},
+		{&g.LastAcceptedTime, "bluecollar_pool_last_accepted_time", "Time of last accepted work by pool"},
+		{&g.NetworkDifficulty, "bluecollar_pool_network_difficulty", "Dificulty of newtwork"},
+		{&g.BmsSoc, "bluecollar_bms_soc", "Battery state of charge"},
+		{&g.BmsCurrent, "bluecollar_bms_current", "Battery current"},
+		{&g.BmsVoltage, "bluecollar_bms_voltage", "Battery voltage"},
+		{&g.CurrentSensorOne, "bluecollar_aux_current_sensor_one", "Current from hashboard"},
+		{&g.CurrentSensorTwo, "bluecollar_aux_current_sensor_two", "Current from hashboard"},
+		{&g.CurrentSensorThree, "bluecollar_aux_current_sensor_three", "Current from battery"},
+		{&g.VoltageDivider, "bluecollar_aux_voltage_divider", "Voltage from battery"},
+	}
 
-	g.BmsSoc = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_bms_soc", Help: "Battery state of charge"})
-	g.BmsCurrent = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_bms_current", Help: "Battery current"})
-	g.BmsVoltage = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_bms_voltage", Help: "Battery voltage"})
-
-	g.CurrentSensorOne = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_aux_current_sensor_one", Help: "Current from hashboard"})
-	g.CurrentSensorTwo = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_aux_current_sensor_two", Help: "Current from hashboard"})
-	g.CurrentSensorThree = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_aux_current_sensor_three", Help: "Current from battery"})
-	g.VoltageDivider = prometheus.NewGauge(prometheus.GaugeOpts{Name: "bluecollar_aux_voltage_divider", Help: "Voltage from battery"})
-
-	reg.MustRegister(g.AverageLatency)
-	reg.MustRegister(g.StartupTimeStamp)
-	reg.MustRegister(g.Uptime)
-	reg.MustRegister(g.LastWorkTime)
-	reg.MustRegister(g.WorkReceived)
-	reg.MustRegister(g.AverageMhs)
-	reg.MustRegister(g.AcceptedShares)
-	reg.MustRegister(g.RejectedShares)
-	reg.MustRegister(g.SubmittedShares)
-	reg.MustRegister(g.LastAcceptedTime)
-	reg.MustRegister(g.NetworkDifficulty)
-
-	reg.MustRegister(g.BmsSoc)
-	reg.MustRegister(g.BmsCurrent)
-	reg.MustRegister(g.BmsVoltage)
-
-	reg.MustRegister(g.CurrentSensorOne)
-	reg.MustRegister(g.CurrentSensorTwo)
-	reg.MustRegister(g.CurrentSensorThree)
-	reg.MustRegister(g.VoltageDivider)
+	for _, m := range metrics {
+		*m.gauge = prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: m.name,
+			Help: m.help,
+		})
+		reg.MustRegister(*m.gauge)
+	}
 }
 
 func (g *Gauges) SetMinerMetrics(data *epicapi.SummaryResult) {

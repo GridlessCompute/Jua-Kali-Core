@@ -1,11 +1,13 @@
 package socket
 
 import (
+	"bluecollarCore/src/config"
+
 	"github.com/gin-gonic/gin"
 )
 
 func GetBattery(ctx *gin.Context) {
-	battInfo, err := ReadBattInfo()
+	battInfo, err := config.ReadBattInfo()
 	if err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
@@ -26,20 +28,8 @@ func (p *PoolInfo) GetMetricsPool(ctx *gin.Context) {
 	})
 }
 
-// func GetMetricsPowerDay(ctx *gin.Context) {
-// 	ctx.JSON(200, gin.H{
-// 		"PLACEHOLDER": "NEED TO PULL FROM PROM",
-// 	})
-// }
-//
-// func GetMetricsPowerMonth(ctx *gin.Context) {
-// 	ctx.JSON(200, gin.H{
-// 		"PLACEHOLDER": "NEED TO PULL FROM PROM",
-// 	})
-// }
-
 func (mi *MinerInfo) GetMinerPool(ctx *gin.Context) {
-	pools, err := ReadPoolJSON()
+	pools, err := config.ReadPoolJSON()
 	if err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return

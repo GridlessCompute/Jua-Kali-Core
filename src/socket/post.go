@@ -1,6 +1,7 @@
 package socket
 
 import (
+	"bluecollarCore/src/config"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -30,7 +31,7 @@ func (p *PowerInfo) PostSerial(ctx *gin.Context) {
 		p.Voltage = msg.Message
 	}
 
-	ctx.IndentedJSON(200, gin.H{"message": "success"})
+	ctx.JSON(200, gin.H{"message": "success"})
 }
 
 func (p *PowerInfo) PostBMSCurrent(ctx *gin.Context) {
@@ -41,7 +42,7 @@ func (p *PowerInfo) PostBMSCurrent(ctx *gin.Context) {
 		return
 	}
 
-	ctx.IndentedJSON(200, p.BMSAmps)
+	ctx.JSON(200, p.BMSAmps)
 }
 
 func (p *PowerInfo) PostBmsSoc(ctx *gin.Context) {
@@ -52,7 +53,7 @@ func (p *PowerInfo) PostBmsSoc(ctx *gin.Context) {
 		return
 	}
 
-	ctx.IndentedJSON(200, p.BMSSoc)
+	ctx.JSON(200, p.BMSSoc)
 }
 
 func (p *PowerInfo) PostBmsVoltage(ctx *gin.Context) {
@@ -63,75 +64,60 @@ func (p *PowerInfo) PostBmsVoltage(ctx *gin.Context) {
 		return
 	}
 
-	ctx.IndentedJSON(200, p.BMSVoltage)
-}
-
-type PoolStruct struct {
-	Param struct {
-		Coin           string           `json:"coin"`
-		StratumConfigs []StratumConfigs `json:"stratum_configs"`
-		UniqueID       bool             `json:"unique_id"`
-	} `json:"param"`
-	Password string `json:"password"`
-}
-
-type StratumConfigs struct {
-	Login    string `json:"login"`
-	Password string `json:"password"`
-	Pool     string `json:"pool"`
+	ctx.JSON(200, p.BMSVoltage)
 }
 
 func (m *Miner) PostMinerPool(ctx *gin.Context) {
-	var poolInfo PoolsJSON
+	var poolInfo config.PoolsJSON
 
 	if err := ctx.BindJSON(&poolInfo); err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 
-	if err := WritePoolJSON(&poolInfo); err != nil {
+	if err := config.WritePoolJSON(&poolInfo); err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 
-	stratConf := StratumConfigs{
+	stratConf := config.MinerStratumConfig{
 		Login:    poolInfo.Worker,
 		Password: poolInfo.Passwd,
 		Pool:     poolInfo.URL,
 	}
 
-	conf := PoolStruct{}
+	conf := config.MinerPoolConfig{}
 	conf.Param.Coin = "BTC"
-	conf.Param.StratumConfigs = []StratumConfigs{stratConf}
+	conf.Param.StratumConfigs = []config.MinerStratumConfig{stratConf}
 	conf.Param.UniqueID = true
 	conf.Password = "letmein"
 
-	json, err := json.Marshal(conf)
+	jsonBytes, err := json.Marshal(conf)
 	if err != nil {
 		fmt.Println(err)
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 
-	res, err := http.Post(fmt.Sprintf("http://%s:4028/coin", m.IP), "application/json", bytes.NewReader(json))
+	res, err := http.Post(fmt.Sprintf("http://%s:4028/coin", m.IP), "application/json", bytes.NewReader(jsonBytes))
 	if err != nil {
 		fmt.Println(err)
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 
-	ctx.IndentedJSON(res.StatusCode, gin.H{"message": "success"})
+	ctx.JSON(res.StatusCode, gin.H{"message": "success"})
 }
 
 func postBattery(ctx *gin.Context) {
-	var value BatteryInfo
+	var value config.BatteryInfo
 
 	if err := ctx.BindJSON(&value); err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 
-	if err := WriteBattInfo(&value); err != nil {
+	if err := config.WriteBattInfo(&value); err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
